@@ -224,4 +224,13 @@ and [results/linux-wsl-full](results/linux-wsl-full/REPORT.md).
 Needs the .NET SDK pinned in `global.json`. A container route (`Dockerfile`, `scripts/run-in-container.ps1`) exists
 but is untested. Single scenarios: `dotnet run -c Release --project src/InlineTrackingConvoy -- --help`.
 
-Mechanism runs: [Windows](results/why-windows-full/WHY.md), [Linux](results/why-linux-wsl-full/WHY.md); rerun with `./scripts/run-why.ps1` (add `-Section wx` for the W^X tests).
+Mechanism runs (`scripts/run-why.ps1 -Section <name>`, add `-Quick` for a smoke run; on Linux wrap with
+`scripts/run-in-wsl.ps1 -ScriptName run-why.ps1 -ScriptArgs '-Section <name>'`). Each writes a report and raw logs:
+
+| Section | Question | Windows report | Linux report |
+|---|---|---|---|
+| `mechanism` (default) | Does cost track the number of inlining records? | [WHY.md](results/why-windows-full/WHY.md) | [WHY.md](results/why-linux-wsl-full/WHY.md) |
+| `wx` | Is W^X the other limiter? | [WX.md](results/why-windows-full/WX.md) | [WX.md](results/why-linux-wsl-full/WX.md) |
+| `limiter` | Where is the remaining limit? | [LIMITER.md](results/why-windows-full/LIMITER.md) | [LIMITER.md](results/why-linux-wsl-full/LIMITER.md) |
+| `dynmethod` | Is it the expression library? | [DYNMETHOD.md](results/why-windows-full/DYNMETHOD.md) | [DYNMETHOD.md](results/why-linux-wsl-full/DYNMETHOD.md) |
+| `asmbuilder` | Is it specific to dynamic methods? | [ASMBUILDER.md](results/why-windows-full/ASMBUILDER.md) | [ASMBUILDER.md](results/why-linux-wsl-full/ASMBUILDER.md) |
