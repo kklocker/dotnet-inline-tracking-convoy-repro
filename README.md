@@ -134,15 +134,14 @@ start, no further growth).
    section.
 4. **Growth with live methods that never shrinks** is shown on Windows (D) and not on Linux.
 
-### What this does not show
+### Not proven (limits of the evidence)
 
-- That threads are *blocked on the lock*. In a fresh process, busy cores are about the same with tracking on and off,
-  so the cost there may be CPU work such as the list scan. In experiment C most cores are idle, which does look like
-  blocking. Native lock-wait stacks were not captured.
-- Inline tracking is not the only limit: with it off, throughput at 64 threads is still only 2.8x (Linux) to 6.4x
-  (Windows) that of one thread.
-- Generality: one machine; Linux ran under WSL2 and on a newer .NET patch build than Windows; the original report
-  used .NET 8 and this ran on .NET 10.
+- **Why** inline tracking is slow is not proven. The results show that disabling it restores throughput, not whether
+  threads are blocked on the lock or burning CPU scanning the list. In a fresh process, busy cores are about the same
+  with tracking on and off; in experiment C most cores are idle, which does look like blocking. Native lock-wait
+  stacks were not captured.
+- It is not the only limit: with tracking off, 64 threads still reach only 2.8x (Linux) to 6.4x (Windows) of one thread.
+- One machine, .NET 10 (the original report used .NET 8), and Linux ran under WSL2.
 
 The predictions behind these conclusions, with their pass and fail thresholds set before the runs, are in
 [docs/HYPOTHESES.md](docs/HYPOTHESES.md). Full tables and raw logs: [results/windows-full](results/windows-full/REPORT.md)
