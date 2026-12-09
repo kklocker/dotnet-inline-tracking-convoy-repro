@@ -22,14 +22,41 @@ Two consequences are expected:
 Setting `DOTNET_ProfApi_RejitOnAttach=0` disables the map and its lock. This repo uses that as a control to test
 whether inline tracking is responsible for the slowdown. It is not proposed as a fix.
 
+Terms used below: **default** is the runtime as shipped (inline tracking on). **Tracking off** is the same
+runtime with `DOTNET_ProfApi_RejitOnAttach=0`.
+
+## Result at a glance
+
+![Throughput of parallel expression-tree compilation against thread count, default runtime and tracking off](docs/scaling.png)
+
+With the default runtime, throughput stops improving well before the thread count reaches the 16 cores, then falls.
+With inline tracking off it keeps rising to 16 to 32 threads on Windows and stays high.
+
+| At 64 threads, 20,000 compiled delegates already alive | Default | Tracking off | Tracking off is |
+|---|---:|---:|---:|
+| Windows, expression-tree compile | 259 per s | 2,841 per s | **11x faster** |
+| Linux, expression-tree compile | 275 per s | 2,118 per s | **7.7x faster** |
+
+Details, other workloads and caveats are below.
+
 ## How the repro works
 
 A small console app (`src/InlineTrackingConvoy`) runs the same work under different conditions and reports the
-throughput. One **call** is what an application does per request: build an `Expression<Func<Order, OrderDto>>`
-(an order-to-DTO mapping with flattened members and a nested collection, the shape object mappers generate),
-compile it, and invoke it once. The JIT inlines the many small property getters, setters and constructors in that
-tree, which is exactly what inline tracking records. A second workload (`queryable`) does
-`list.AsQueryable().Where(..).Select(..).ToList()` per call, to show the effect is not specific to `Compile()`.
+throughput.
+
+### Workloads
+
+One **call** is what an application does per request. Two kinds of call are measured:
+
+- **Expression-tree compile** (`compile` in the logs): build an `Expression<Func<Order, OrderDto>>`, an order-to-DTO
+  mapping with flattened members and a nested collection, which is the shape object mappers generate. Compile it
+  with `Expression.Compile()` and invoke it once. The JIT inlines the many small property getters, setters and
+  constructors in that tree, which is exactly what inline tracking records. This is what the original report does.
+- **LINQ query over a list** (`queryable` in the logs): `list.AsQueryable().Where(..).Select(..).ToList()` per call.
+  The runtime compiles the query's expression tree internally. It shows the effect is not specific to calling
+  `Compile()` yourself.
+
+### Experiments
 
 Four experiments, each answering one question:
 
@@ -66,20 +93,20 @@ Expected: throughput rises to the core count and then stays flat. Observed: it s
 
 ### B. Same runs with inline tracking turned off (control), 64 threads
 
-| Workload | Windows default | Windows tracking off | gain | Linux default | Linux tracking off | gain |
+| Workload (calls per second) | Windows default | Windows tracking off | gain | Linux default | Linux tracking off | gain |
 |---|---:|---:|---:|---:|---:|---:|
-| `compile` | 1,384 | 5,562 | **4.0x** | 681 | 1,589 | **2.3x** |
-| `queryable` | 1,021 | 2,133 | 2.1x | 486 | 1,306 | 2.7x |
+| Expression-tree compile | 1,384 | 5,562 | **4.0x** | 681 | 1,589 | **2.3x** |
+| LINQ query over a list | 1,021 | 2,133 | 2.1x | 486 | 1,306 | 2.7x |
 
-All numbers are calls/s. With only inline tracking disabled, the same code is 2.1x to 4.0x faster, so inline
-tracking accounts for much of the loss in A.
+With only inline tracking disabled, the same code is 2.1x to 4.0x faster, so inline tracking accounts for much of
+the loss in A.
 
 ### C. Long-running process: 20,000 delegates already alive, 64 threads
 
-| Workload | Windows default | Windows tracking off | gain | Linux default | Linux tracking off | gain |
+| Workload (calls per second) | Windows default | Windows tracking off | gain | Linux default | Linux tracking off | gain |
 |---|---:|---:|---:|---:|---:|---:|
-| `compile` | 259 | 2,841 | **11.0x** | 275 | 2,118 | **7.7x** |
-| `queryable` | 177 | 1,334 | **7.5x** | 279 | 1,313 | **4.7x** |
+| Expression-tree compile | 259 | 2,841 | **11.0x** | 275 | 2,118 | **7.7x** |
+| LINQ query over a list | 177 | 1,334 | **7.5x** | 279 | 1,313 | **4.7x** |
 
 The gap is much larger once the process already holds many dynamic methods. On Windows, median latency of one call
 is 242 ms with tracking on and 12 ms with it off, and only about 2 of 16 cores are busy while 64 threads are inside the
