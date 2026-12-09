@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>InlineTrackingConvoy</RootNamespace>
+    <!-- Like an ASP.NET Core server process: Server GC (DATAS at its default).
+         The harness prints the effective GC mode; set DOTNET_gcServer=0 to compare with workstation GC. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+</Project>

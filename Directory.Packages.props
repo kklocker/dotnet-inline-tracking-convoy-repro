@@ -1,0 +1,12 @@
+<Project>
+
+  <!-- Central package management. The repro intentionally depends on the BCL only;
+       pin any package added later here, not in the project file. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+  </ItemGroup>
+
+</Project>
