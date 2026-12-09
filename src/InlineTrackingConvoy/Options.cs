@@ -27,6 +27,8 @@ internal sealed record Options
           --workload compile|queryable    compile:   Expression<Func<Order,OrderDto>>.Compile() + one invoke per call (default)
                                           queryable: list.AsQueryable().Where(..).Select(projection).ToList() per call
                                           inlinees:  compile a tree calling --inlinees distinct tiny static methods (all inlined)
+                                          build:     build (do not compile) the same tree: allocation-only control
+                                          compute:   pure integer arithmetic: hardware-scaling control
           --inlinees <k>                  inlinees workload: distinct inlined methods per compiled tree, 0..64 (default 16)
           --concurrency <n>               worker threads (throughput; default 4 x logical CPUs)
           --warmup <seconds>              warm-up before the measured window (throughput; default 10)

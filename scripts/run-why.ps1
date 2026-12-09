@@ -8,7 +8,7 @@
 [CmdletBinding()]
 param(
     [switch]$Quick,
-    [ValidateSet('mechanism', 'wx')][string]$Section = 'mechanism',
+    [ValidateSet('mechanism', 'wx', 'limiter')][string]$Section = 'mechanism',
     [string]$Out
 )
 
@@ -95,6 +95,75 @@ if ($Section -eq 'wx') {
         [void]$sb.AppendLine("| $label | $($a.CallsPerS.ToString('#,##0', [cultureinfo]::InvariantCulture)) | $($b.CallsPerS.ToString('#,##0', [cultureinfo]::InvariantCulture)) | $((WxRatio $c.Id).ToString('0.0', [cultureinfo]::InvariantCulture))x | $($b.Cores.ToString('0.0', [cultureinfo]::InvariantCulture)) |")
     }
     $sb.ToString() | Set-Content (Join-Path $Out 'WX.md')
+    Write-Host $sb.ToString()
+    exit 0
+}
+
+# --- Section limiter (H6): ladder of controls, tracking off and W^X off throughout ---
+if ($Section -eq 'limiter') {
+    $wxOff = @{ DOTNET_EnableWriteXorExecute = '0' }
+    $cases = @(
+        @{ Id = 'compute'; W = 'compute'; K = 0; Preload = 0; Env = $wxOff; Label = 'compute: arithmetic only' }
+        @{ Id = 'build'; W = 'build'; K = 16; Preload = 0; Env = $wxOff; Label = 'build: expression tree, k=16, no compile' }
+        @{ Id = 'compile0'; W = 'inlinees'; K = 0; Preload = $cfg.Preload; Env = $wxOff; Label = 'compile: k=0' }
+        @{ Id = 'compile16'; W = 'inlinees'; K = 16; Preload = $cfg.Preload; Env = $wxOff; Label = 'compile: k=16' }
+        @{ Id = 'compile0-wks'; W = 'inlinees'; K = 0; Preload = $cfg.Preload; Env = $wxOff + @{ DOTNET_gcServer = '0' }; Label = 'compile: k=0, workstation GC' }
+        @{ Id = 'compile0-nodatas'; W = 'inlinees'; K = 0; Preload = $cfg.Preload; Env = $wxOff + @{ DOTNET_GCDynamicAdaptationMode = '0' }; Label = 'compile: k=0, Server GC, DATAS off' }
+    )
+    $lim = @{}
+    foreach ($c in $cases) {
+        foreach ($n in 1, $cpus) {
+            $runs = 1..$cfg.Repeats | ForEach-Object {
+                Invoke-Run '0' @('--mode', 'throughput', '--workload', $c.W, '--inlinees', $c.K, '--concurrency', $n,
+                    '--preload', $c.Preload, '--warmup', $cfg.Warmup, '--duration', $cfg.Duration) "lim-$($c.Id)-n$n-r$_" $c.Env
+            }
+            $lim["$($c.Id)/$n"] = [pscustomobject]@{
+                CallsPerS = Median ($runs.calls_per_s); Cores = Median ($runs.cores_busy)
+                Build = Median ($runs.stage_build_ms); Compile = Median ($runs.stage_compile_ms); Invoke = Median ($runs.stage_invoke_ms)
+            }
+        }
+    }
+    function LRatio($id) { $lim["$id/$cpus"].CallsPerS / $lim["$id/1"].CallsPerS }
+    function Infl($id, $stages) {
+        $a = 0.0; $b = 0.0
+        foreach ($s in $stages) { $a += $lim["$id/1"].$s; $b += $lim["$id/$cpus"].$s }
+        if ($a -gt 0) { $b / $a } else { [double]::NaN }
+    }
+    $g1 = [math]::Max((LRatio 'compile0-wks'), (LRatio 'compile0-nodatas'))
+    $s1 = Infl 'compile0' @('Compile', 'Invoke')
+    $v = @(
+        [pscustomobject]@{ Id = 'M0'; Claim = "compute: calls/s at $cpus threads / at 1 thread"; Value = (LRatio 'compute'); Rule = 'supported >= 6.0, refuted < 3.0'; Verdict = Judge (LRatio 'compute') 'ge' 6.0 3.0 }
+        [pscustomobject]@{ Id = 'M1'; Claim = 'build (allocation only): same ratio'; Value = (LRatio 'build'); Rule = 'supported >= 6.0, refuted < 3.0'; Verdict = Judge (LRatio 'build') 'ge' 6.0 3.0 }
+        [pscustomobject]@{ Id = 'S1'; Claim = 'compile k=0: inflation of Compile()+first invoke time, all threads vs 1'; Value = $s1; Rule = 'supported >= 4.0, refuted < 2.0'; Verdict = Judge $s1 'ge' 4.0 2.0 }
+        [pscustomobject]@{ Id = 'G1'; Claim = 'compile k=0: best speed-up under workstation GC or Server GC with DATAS off'; Value = $g1; Rule = 'supported >= 6.0, refuted < 3.0'; Verdict = Judge $g1 'ge' 6.0 3.0 }
+    )
+    $f = { param($x, $fmt) if ($x -is [double] -and [double]::IsNaN($x)) { 'n/a' } else { ([double]$x).ToString($fmt, [cultureinfo]::InvariantCulture) } }
+    $sb = [System.Text.StringBuilder]::new()
+    [void]$sb.AppendLine('# Where does the second limiter sit? (H6)')
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("Machine: $cpuName, $cpus logical CPUs. $hdr. Tracking off and W^X off for every row. Median of $($cfg.Repeats) run(s).")
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine('| ID | Claim | Value | Rule | Verdict |')
+    [void]$sb.AppendLine('|---|---|---:|---|---|')
+    foreach ($p in $v) { [void]$sb.AppendLine("| $($p.Id) | $($p.Claim) | $(& $f $p.Value '0.00') | $($p.Rule) | **$($p.Verdict)** |") }
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("| Case | 1 thread (calls/s) | $cpus threads | Speed-up | Cores busy at $cpus |")
+    [void]$sb.AppendLine('|---|---:|---:|---:|---:|')
+    foreach ($c in $cases) {
+        $a = $lim["$($c.Id)/1"]; $b = $lim["$($c.Id)/$cpus"]
+        [void]$sb.AppendLine("| $($c.Label) | $(& $f $a.CallsPerS '#,##0') | $(& $f $b.CallsPerS '#,##0') | $(& $f (LRatio $c.Id) '0.0')x | $(& $f $b.Cores '0.0') |")
+    }
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("Mean time per stage of one call (ms), at 1 thread / at $cpus threads (inflation = ratio):")
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine('| Case | Build tree | Compile() | First invoke (JIT) |')
+    [void]$sb.AppendLine('|---|---:|---:|---:|')
+    foreach ($c in $cases | Where-Object { $_.W -ne 'compute' }) {
+        $a = $lim["$($c.Id)/1"]; $b = $lim["$($c.Id)/$cpus"]
+        $cell = { param($s) if ($a.$s -gt 0) { "$(& $f $a.$s '0.000') / $(& $f $b.$s '0.000') ($(& $f ($b.$s / $a.$s) '0.0')x)" } else { '-' } }
+        [void]$sb.AppendLine("| $($c.Label) | $(& $cell 'Build') | $(& $cell 'Compile') | $(& $cell 'Invoke') |")
+    }
+    $sb.ToString() | Set-Content (Join-Path $Out 'LIMITER.md')
     Write-Host $sb.ToString()
     exit 0
 }

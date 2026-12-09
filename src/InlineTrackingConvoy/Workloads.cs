@@ -5,6 +5,8 @@ internal enum WorkloadKind
     Compile,
     Queryable,
     Inlinees,
+    Build,
+    Compute,
 }
 
 /// <summary>
@@ -33,6 +35,8 @@ internal abstract class Workload
         WorkloadKind.Compile => new CompileWorkload(),
         WorkloadKind.Queryable => new QueryableWorkload(),
         WorkloadKind.Inlinees => new InlineesWorkload(inlinees),
+        WorkloadKind.Build => new InlineesWorkload(inlinees, compile: false),
+        WorkloadKind.Compute => new ComputeWorkload(),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

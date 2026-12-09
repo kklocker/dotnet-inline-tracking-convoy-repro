@@ -151,8 +151,28 @@ nearly flat with tracking off. At 10,000 live delegates and 16 threads, `k=16` r
 and 16,514 with it off.
 
 **What this shows:** the cost of inline tracking is proportional to how many inlinings are recorded, and the records
-serialize threads even with W^X off. **What it does not:** the work does not scale even with tracking off, so a second
-limiter exists. W^X explains only part of it on Windows and none on Linux; I have not identified it.
+serialize threads even with W^X off.
+
+### Where is the remaining limit? (tracking off, W^X off)
+
+Even with tracking and W^X off, compiling does not scale. To locate the limit, each row below adds one thing to the
+previous one, and the harness times the stages of a call. Speed-up is calls/s at 16 threads divided by calls/s at 1.
+
+| Row | What one call does | Speed-up, Windows | Speed-up, Linux |
+|---|---|---:|---:|
+| `compute` | arithmetic only, no allocation, no JIT | 12.6x | 5.7x |
+| `build` | build the expression tree, do not compile | 4.7x | 2.2x |
+| `compile k=0` | build and compile, no inlinings recorded | 1.3x | 0.6x |
+| `compile k=16` | build and compile, 16 inlinings | 3.2x | 1.9x |
+| `compile k=0`, workstation GC | as above | 2.8x | 0.5x |
+| `compile k=0`, Server GC, DATAS off | as above | 0.3x | 1.0x |
+
+Time spent in `Compile()` per call rises 12x (Windows) and 28x (Linux) from 1 to 16 threads for `k=0`, while building the
+tree rises 4x to 11x. GC settings do not rescue it (G1 refuted on both). So the remaining serial time is inside
+`Compile()` (IL generation, dynamic-method creation, delegate creation and the JIT it triggers), and not in the GC. I
+did not separate those parts.
+
+**What it does not show:** which lock or resource inside `Compile()` is responsible.
 
 ## Conclusion
 
@@ -175,7 +195,7 @@ cores can lose most of its throughput to the JIT, and this gets worse the longer
 - Whether threads mainly wait on the lock or burn CPU scanning the list is not separated; native lock-wait stacks
   were not captured. The knob also toggles other rejit behaviour, so the control is not perfectly surgical.
 - It is not the only limit: with tracking off, 64 threads still reach only 2.8x (Linux) to 6.4x (Windows) of one
-  thread, and the second limiter is unidentified (see "Why is it slow?").
+  thread, and the second limiter lies inside `Compile()` but is not pinned to a specific lock (see "Why is it slow?").
 - One machine, .NET 10 (the original report used .NET 8), and Linux ran under WSL2.
 
 The predictions behind these conclusions, with their pass and fail thresholds set before the runs, are in

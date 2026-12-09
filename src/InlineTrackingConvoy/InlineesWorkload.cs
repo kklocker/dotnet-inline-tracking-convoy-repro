@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -18,9 +19,12 @@ internal sealed class InlineesWorkload : Workload
         .ToArray();
 
     private readonly int _inlinees;
+    private readonly bool _compile;
 
-    public InlineesWorkload(int inlinees)
+    // When false, only the expression tree is built (no Compile, no JIT): a managed-allocation control.
+    public InlineesWorkload(int inlinees, bool compile = true)
     {
+        _compile = compile;
         if (inlinees is < 0 or > MaxInlinees)
         {
             throw new ArgumentOutOfRangeException(nameof(inlinees), inlinees, $"expected 0..{MaxInlinees}");
@@ -29,14 +33,26 @@ internal sealed class InlineesWorkload : Workload
         _inlinees = inlinees;
     }
 
-    public override WorkloadKind Kind => WorkloadKind.Inlinees;
+    public override WorkloadKind Kind => _compile ? WorkloadKind.Inlinees : WorkloadKind.Build;
 
-    public override int RetainedDynamicMethodsPerCall => 1;
+    public override int RetainedDynamicMethodsPerCall => _compile ? 1 : 0;
 
     public override object Execute()
     {
-        Func<int, int> f = Build().Compile();
+        long t0 = Stopwatch.GetTimestamp();
+        Expression<Func<int, int>> tree = Build();
+        long t1 = Stopwatch.GetTimestamp();
+        if (!_compile)
+        {
+            StageTimers.Add(t1 - t0, 0, 0);
+            return tree;
+        }
+
+        Func<int, int> f = tree.Compile();
+        long t2 = Stopwatch.GetTimestamp();
         GC.KeepAlive(f(1));
+        long t3 = Stopwatch.GetTimestamp();
+        StageTimers.Add(t1 - t0, t2 - t1, t3 - t2);
         return f;
     }
 
@@ -58,6 +74,45 @@ internal sealed class InlineesWorkload : Workload
 
         return Expression.Lambda<Func<int, int>>(body, x);
     }
+}
+
+/// <summary>Cumulative Stopwatch ticks spent per stage of an inlinees call, summed over all threads.</summary>
+internal static class StageTimers
+{
+    private static long s_build, s_compile, s_invoke;
+
+    public static void Add(long build, long compile, long invoke)
+    {
+        Interlocked.Add(ref s_build, build);
+        Interlocked.Add(ref s_compile, compile);
+        Interlocked.Add(ref s_invoke, invoke);
+    }
+
+    public static (long Build, long Compile, long Invoke) Read() =>
+        (Interlocked.Read(ref s_build), Interlocked.Read(ref s_compile), Interlocked.Read(ref s_invoke));
+}
+
+/// <summary>
+/// Pure integer arithmetic: no allocation and no JIT after warm-up. Shows how far the machine itself scales.
+/// </summary>
+internal sealed class ComputeWorkload : Workload
+{
+    public override WorkloadKind Kind => WorkloadKind.Compute;
+
+    public override int RetainedDynamicMethodsPerCall => 0;
+
+    public override object Execute()
+    {
+        uint h = 2166136261;
+        for (int i = 0; i < 300_000; i++)
+        {
+            h = (h ^ (uint)i) * 16777619;
+        }
+
+        return h == 0 ? "zero" : string.Empty;
+    }
+
+    public override void Validate() => Check(Execute() is string, "compute result");
 }
 
 #pragma warning disable CA1707, IDE1006

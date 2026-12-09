@@ -45,10 +45,12 @@ internal static class ThroughputRunner
         RunFor(options.WarmupSeconds, "warmup", progress);
         Volatile.Write(ref s_phase, PhaseMeasure);
         Snapshot begin = Snapshot.Take();
+        var stagesBegin = StageTimers.Read();
 
         RunFor(options.DurationSeconds, "measure", progress);
         Volatile.Write(ref s_phase, PhaseStop);
         Snapshot end = Snapshot.Take();
+        var stagesEnd = StageTimers.Read();
 
         foreach (Thread thread in threads)
         {
@@ -56,7 +58,7 @@ internal static class ThroughputRunner
         }
 
         GC.KeepAlive(preloaded);
-        return Report(options, workload, workers, begin, end);
+        return Report(options, workload, workers, begin, end, stagesBegin, stagesEnd);
     }
 
     private static object[] Preload(Workload workload, int count)
@@ -94,7 +96,8 @@ internal static class ThroughputRunner
         }
     }
 
-    private static int Report(Options options, Workload workload, Worker[] workers, Snapshot begin, Snapshot end)
+    private static int Report(Options options, Workload workload,     Worker[] workers, Snapshot begin, Snapshot end,
+            (long Build, long Compile, long Invoke) stagesBegin, (long Build, long Compile, long Invoke) stagesEnd)
     {
         double seconds = begin.SecondsUntil(end);
         long[] latencies = workers.SelectMany(w => w.Latencies).ToArray();
@@ -116,6 +119,10 @@ internal static class ThroughputRunner
         double jitThreads = jitMs / 1000 / seconds;
         double coresBusy = cpuMs / 1000 / seconds;
         double cpuMsPerCall = cpuMs / calls;
+        double StageMs(long ticks) => ToMilliseconds(ticks) / calls;
+        double buildMs = StageMs(stagesEnd.Build - stagesBegin.Build);
+        double compileMs = StageMs(stagesEnd.Compile - stagesBegin.Compile);
+        double invokeMs = StageMs(stagesEnd.Invoke - stagesBegin.Invoke);
 
         Console.WriteLine();
         Console.WriteLine($"measured window  : {seconds:0.0} s, {options.Concurrency} threads, workload={workload.Name}, {RuntimeEnvironment.KnobName}={RuntimeEnvironment.RejitOnAttach}");
@@ -156,6 +163,9 @@ internal static class ThroughputRunner
             .Add("gen0", end.Gen0 - begin.Gen0)
             .Add("gen1", end.Gen1 - begin.Gen1)
             .Add("gen2", end.Gen2 - begin.Gen2)
+            .Add("stage_build_ms", buildMs, "0.0000")
+            .Add("stage_compile_ms", compileMs, "0.0000")
+            .Add("stage_invoke_ms", invokeMs, "0.0000")
             .Add("errors", errors));
 
         foreach (Worker worker in workers)

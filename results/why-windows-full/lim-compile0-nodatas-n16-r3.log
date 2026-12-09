@@ -1,0 +1,27 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=0
+  DOTNET_GCDynamicAdaptationMode=0
+
+mode=throughput workload=inlinees concurrency=16 warmup=5s duration=15s preload=10000
+preload: compiling and retaining 10,000 calls (~10,000 live dynamic methods) on 16 threads ...
+preload: done in 0.2 s
+  [measure    5.1s]   17,844.2 calls/s    1.6 threads in JIT    2.3 cores busy
+  [measure   10.0s]    7,708.2 calls/s    0.5 threads in JIT    1.5 cores busy
+  [measure   15.0s]    9,570.4 calls/s    1.4 threads in JIT    2.0 cores busy
+
+measured window  : 15.0 s, 16 threads, workload=inlinees, DOTNET_ProfApi_RejitOnAttach=0
+calls            : 102,624 (6,833.4/s), errors: 0
+latency          : p50 0.10 ms, p99 53.07 ms, max 263.71 ms
+JIT              : 102,655 methods compiled (1.00 per call), 0.11 ms JIT time per method
+threads in JIT   : 0.7 on average (JIT time / wall time)
+CPU              : 1.6 of 16 cores busy, 0.24 ms CPU per call
+Monitor          : 0 contentions (0.0/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 1, gen1 1, gen2 0
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=inlinees inlinees=0 concurrency=16 rejit_on_attach=0 preload=10000 duration_s=15.02 calls=102624 calls_per_s=6833.4 p50_ms=0.097 p99_ms=53.069 max_ms=263.708 jit_methods=102655 methods_per_call=1.00 jit_ms_per_method=0.106 jit_threads=0.72 cores_busy=1.62 cpu_ms_per_call=0.237 monitor_contentions=0 monitor_contentions_per_s=0.0 gen0=1 gen1=1 gen2=0 stage_build_ms=0.0010 stage_compile_ms=2.3377 stage_invoke_ms=0.0001 errors=0

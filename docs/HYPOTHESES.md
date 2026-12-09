@@ -107,6 +107,40 @@ The `k=0` workload is not a valid scaling baseline (W4, X1), and W^X is at most 
 limiter (V1, V2); its identity is unknown. The Linux run is the source of V1-V3 on Linux:
 `results/why-linux-wsl-full/WX.md`.
 
+## H6: where the second limiter sits (pre-registered after the H5 run, before `-Section limiter` was written or run)
+
+H3 and H5 left an unexplained limit: with tracking off and W^X off, compiling still does not reach 6x at 16 threads.
+Approach: build a ladder of workloads where each rung adds one thing, all with tracking off and W^X off
+(`DOTNET_ProfApi_RejitOnAttach=0`, `DOTNET_EnableWriteXorExecute=0`), and compare speed-up (calls/s at all logical CPUs
+/ calls/s at 1 thread). Rungs: `compute` (pure arithmetic, no allocation, no JIT), `build` (build the `k=16` expression
+tree, no compile), `compile` (`k=0` and `k=16`, as before). The harness also times three stages inside each call:
+building the tree, `Compile()` (IL generation and delegate creation), and the first invocation (where the JIT runs).
+"Stage inflation" is the mean stage time at all CPUs divided by the mean at 1 thread; 1.0 means no slowdown from sharing.
+
+| ID | If true | Refuted if |
+|---|---|---|
+| M0 | The machine itself scales: `compute` speed-up is at least 6.0 | speed-up < 3.0 (then no scaling verdict above says anything about the runtime) |
+| M1 | Allocation and GC do not limit: `build` speed-up is at least 6.0 | speed-up < 3.0 (managed allocation or GC already limits) |
+| S1 | The limiter is inside `Compile()` or first invocation: at `k=0`, the sum of those two stages has inflation at least 4.0 | inflation < 2.0 (the time goes elsewhere) |
+| G1 | The GC configuration is the limiter: `compile k=0` reaches speed-up at least 6.0 under workstation GC (`DOTNET_gcServer=0`) or under Server GC with DATAS off (`DOTNET_GCDynamicAdaptationMode=0`) | both < 3.0 |
+
+Verdict rule for each row: supported if the stated bar is met, refuted if the refute bar is met, otherwise
+inconclusive. Medians of 3 runs; 10,000 delegates preloaded for the `compile` rungs, none for `compute` and `build`.
+
+### Observed outcomes (H6; thresholds unchanged)
+
+| ID | Windows | Linux (WSL2) |
+|---|---|---|
+| M0 | 12.59, supported | 5.72, inconclusive (bar 6.0) |
+| M1 | 4.69, inconclusive | 2.20, refuted |
+| S1 | 12.32, supported | 28.15, supported |
+| G1 | 2.82, refuted | 1.04, refuted |
+
+Reading: the extra serial time is inside `Compile()` (stage inflation 12x and 28x, against 3.6x to 7.6x for building the
+tree), not in GC configuration. Allocation alone also scales poorly (M1), but far less than `Compile()`. Which part of
+`Compile()` (IL generation, dynamic-method creation, delegate creation and the JIT it triggers) is not separated.
+Single-thread baselines varied between cases by up to 1.6x on Windows, so speed-ups near a bar carry that noise.
+
 ## Known confounders and controls
 
 - **Oversubscription:** more threads than cores slows anything, which is why P2 and P4 compare against the same code
