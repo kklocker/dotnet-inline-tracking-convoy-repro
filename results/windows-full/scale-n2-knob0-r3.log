@@ -1,0 +1,25 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=0
+
+mode=throughput workload=compile concurrency=2 warmup=5s duration=20s preload=0
+  [measure    5.0s]    2,059.1 calls/s    1.9 threads in JIT    2.0 cores busy
+  [measure   10.0s]    2,158.1 calls/s    1.9 threads in JIT    2.0 cores busy
+  [measure   15.0s]    2,050.7 calls/s    1.9 threads in JIT    2.0 cores busy
+  [measure   20.0s]    1,772.3 calls/s    1.9 threads in JIT    1.9 cores busy
+
+measured window  : 20.0 s, 2 threads, workload=compile, DOTNET_ProfApi_RejitOnAttach=0
+calls            : 39,525 (1,976.0/s), errors: 0
+latency          : p50 0.91 ms, p99 2.50 ms, max 24.49 ms
+JIT              : 79,076 methods compiled (2.00 per call), 0.47 ms JIT time per method
+threads in JIT   : 1.9 on average (JIT time / wall time)
+CPU              : 2.0 of 16 cores busy, 1.00 ms CPU per call
+Monitor          : 0 contentions (0.0/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 114, gen1 114, gen2 4
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=compile concurrency=2 rejit_on_attach=0 preload=0 duration_s=20.00 calls=39525 calls_per_s=1976.0 p50_ms=0.913 p99_ms=2.504 max_ms=24.494 jit_methods=79076 methods_per_call=2.00 jit_ms_per_method=0.473 jit_threads=1.87 cores_busy=1.97 cpu_ms_per_call=0.996 monitor_contentions=0 monitor_contentions_per_s=0.0 gen0=114 gen1=114 gen2=4 errors=0

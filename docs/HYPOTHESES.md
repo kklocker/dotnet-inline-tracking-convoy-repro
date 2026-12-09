@@ -15,9 +15,10 @@ methods and never shrink (H2).
 - **Phenomenon (P1, P3):** the stock runtime does not scale with threads, and turning inline tracking off helps. If
   both hold, the repro is a success.
 - **Mechanism (P2, P4-P8):** why. A refuted mechanism prediction does not undo the phenomenon; it means the
-  explanation is incomplete. First observation on Ubuntu 26.04 under WSL2 (quick mode, one sample): P4 (idle cores)
-  and P7 (lists do not shrink) were refuted while P1 and P3 held, and tracking off still scaled only about 2.5x at
-  64 threads, so another bottleneck exists besides inline tracking. Confirm with the full run.
+  explanation is incomplete. Full-run observations (Windows 11, and Ubuntu 26.04 under WSL2): P4 (fewer busy cores
+    with tracking on, fresh process) was refuted on both; P6-P8 (single-thread list growth) held on Windows and not on
+    Linux; tracking off still scaled only 2.8x to 6.4x at 64 threads, so another bottleneck exists besides inline
+    tracking. See the README for the results.
 
 ## H1: serialization under concurrency
 

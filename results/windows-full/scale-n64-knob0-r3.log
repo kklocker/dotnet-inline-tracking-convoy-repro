@@ -1,0 +1,25 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=0
+
+mode=throughput workload=compile concurrency=64 warmup=5s duration=20s preload=0
+  [measure    5.1s]    5,056.3 calls/s   56.8 threads in JIT   11.6 cores busy
+  [measure   10.2s]    5,523.3 calls/s   59.9 threads in JIT   11.8 cores busy
+  [measure   15.2s]    5,601.2 calls/s   59.5 threads in JIT   12.3 cores busy
+  [measure   20.3s]    5,023.3 calls/s   59.5 threads in JIT   11.3 cores busy
+
+measured window  : 20.1 s, 64 threads, workload=compile, DOTNET_ProfApi_RejitOnAttach=0
+calls            : 105,690 (5,269.0/s), errors: 0
+latency          : p50 4.33 ms, p99 108.97 ms, max 338.42 ms
+JIT              : 211,452 methods compiled (2.00 per call), 5.63 ms JIT time per method
+threads in JIT   : 59.3 on average (JIT time / wall time)
+CPU              : 11.6 of 16 cores busy, 2.19 ms CPU per call
+Monitor          : 0 contentions (0.0/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 80, gen1 79, gen2 15
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=compile concurrency=64 rejit_on_attach=0 preload=0 duration_s=20.06 calls=105690 calls_per_s=5269.0 p50_ms=4.33 p99_ms=108.973 max_ms=338.416 jit_methods=211452 methods_per_call=2.00 jit_ms_per_method=5.628 jit_threads=59.32 cores_busy=11.56 cpu_ms_per_call=2.195 monitor_contentions=0 monitor_contentions_per_s=0.0 gen0=80 gen1=79 gen2=15 errors=0

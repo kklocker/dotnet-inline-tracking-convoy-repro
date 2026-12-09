@@ -1,0 +1,26 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.16 (10.0.16-servicing.26569.110+70751fcf866e05a69b085a8d9e233b5da81aef80)
+  os / arch : Ubuntu 26.04.1 LTS / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach is unset (runtime default: 1)
+  DOTNET_TieredPGO=0
+
+mode=throughput workload=compile concurrency=64 warmup=5s duration=20s preload=0
+  [measure    5.1s]      906.2 calls/s   59.8 threads in JIT   11.3 cores busy
+  [measure   10.1s]      673.8 calls/s   60.1 threads in JIT   11.0 cores busy
+  [measure   15.1s]      669.8 calls/s   61.9 threads in JIT   10.6 cores busy
+  [measure   20.1s]      669.6 calls/s   62.3 threads in JIT   11.0 cores busy
+
+measured window  : 20.1 s, 64 threads, workload=compile, DOTNET_ProfApi_RejitOnAttach=unset
+calls            : 13,533 (674.7/s), errors: 0
+latency          : p50 88.69 ms, p99 234.84 ms, max 349.68 ms
+JIT              : 27,125 methods compiled (2.00 per call), 45.56 ms JIT time per method
+threads in JIT   : 61.6 on average (JIT time / wall time)
+CPU              : 11.0 of 16 cores busy, 16.23 ms CPU per call
+Monitor          : 0 contentions (0.0/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 11, gen1 10, gen2 3
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=compile concurrency=64 rejit_on_attach=unset preload=0 duration_s=20.06 calls=13533 calls_per_s=674.7 p50_ms=88.686 p99_ms=234.839 max_ms=349.675 jit_methods=27125 methods_per_call=2.00 jit_ms_per_method=45.557 jit_threads=61.61 cores_busy=10.95 cpu_ms_per_call=16.234 monitor_contentions=0 monitor_contentions_per_s=0.0 gen0=11 gen1=10 gen2=3 errors=0

@@ -1,0 +1,119 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=0
+
+mode=hwm workload=compile live=50000 bucket=1000 retain=yes post=2
+One thread. 'live' counts calls whose delegates are still reachable; each holds about 2 dynamic methods.
+
+          live      calls    ms/call  JIT ms/call  methods/call
+  BUCKET     1,000      1,000      0.825        0.730          2.00
+BUCKET index=0 live=1000 calls=1000 ms_per_call=0.8249 jit_ms_per_call=0.7299 methods_per_call=2.00
+  BUCKET     2,000      2,000      0.808        0.718          2.00
+BUCKET index=1 live=2000 calls=2000 ms_per_call=0.8082 jit_ms_per_call=0.7183 methods_per_call=2.00
+  BUCKET     3,000      3,000      0.791        0.733          2.00
+BUCKET index=2 live=3000 calls=3000 ms_per_call=0.7908 jit_ms_per_call=0.7327 methods_per_call=2.00
+  BUCKET     4,000      4,000      0.741        0.687          2.00
+BUCKET index=3 live=4000 calls=4000 ms_per_call=0.7414 jit_ms_per_call=0.6867 methods_per_call=2.00
+  BUCKET     5,000      5,000      0.770        0.710          2.00
+BUCKET index=4 live=5000 calls=5000 ms_per_call=0.7703 jit_ms_per_call=0.7104 methods_per_call=2.00
+  BUCKET     6,000      6,000      0.746        0.702          2.00
+BUCKET index=5 live=6000 calls=6000 ms_per_call=0.7462 jit_ms_per_call=0.7019 methods_per_call=2.00
+  BUCKET     7,000      7,000      0.804        0.746          2.00
+BUCKET index=6 live=7000 calls=7000 ms_per_call=0.8039 jit_ms_per_call=0.7456 methods_per_call=2.00
+  BUCKET     8,000      8,000      1.093        1.012          2.00
+BUCKET index=7 live=8000 calls=8000 ms_per_call=1.0927 jit_ms_per_call=1.0124 methods_per_call=2.00
+  BUCKET     9,000      9,000      1.053        0.995          2.00
+BUCKET index=8 live=9000 calls=9000 ms_per_call=1.0534 jit_ms_per_call=0.9955 methods_per_call=2.00
+  BUCKET    10,000     10,000      0.930        0.862          2.00
+BUCKET index=9 live=10000 calls=10000 ms_per_call=0.9304 jit_ms_per_call=0.8625 methods_per_call=2.00
+  BUCKET    11,000     11,000      0.992        0.929          2.00
+BUCKET index=10 live=11000 calls=11000 ms_per_call=0.9919 jit_ms_per_call=0.9295 methods_per_call=2.00
+  BUCKET    12,000     12,000      0.943        0.877          2.00
+BUCKET index=11 live=12000 calls=12000 ms_per_call=0.9432 jit_ms_per_call=0.8772 methods_per_call=2.00
+  BUCKET    13,000     13,000      1.025        0.926          2.00
+BUCKET index=12 live=13000 calls=13000 ms_per_call=1.0254 jit_ms_per_call=0.9261 methods_per_call=2.00
+  BUCKET    14,000     14,000      1.056        0.984          2.00
+BUCKET index=13 live=14000 calls=14000 ms_per_call=1.0562 jit_ms_per_call=0.9844 methods_per_call=2.00
+  BUCKET    15,000     15,000      1.007        0.940          2.00
+BUCKET index=14 live=15000 calls=15000 ms_per_call=1.0075 jit_ms_per_call=0.9396 methods_per_call=2.00
+  BUCKET    16,000     16,000      0.972        0.906          2.00
+BUCKET index=15 live=16000 calls=16000 ms_per_call=0.9723 jit_ms_per_call=0.9063 methods_per_call=2.00
+  BUCKET    17,000     17,000      1.030        0.958          2.00
+BUCKET index=16 live=17000 calls=17000 ms_per_call=1.0298 jit_ms_per_call=0.9581 methods_per_call=2.00
+  BUCKET    18,000     18,000      0.922        0.836          2.00
+BUCKET index=17 live=18000 calls=18000 ms_per_call=0.9217 jit_ms_per_call=0.8364 methods_per_call=2.00
+  BUCKET    19,000     19,000      0.760        0.715          2.00
+BUCKET index=18 live=19000 calls=19000 ms_per_call=0.7603 jit_ms_per_call=0.7154 methods_per_call=2.00
+  BUCKET    20,000     20,000      0.791        0.743          2.00
+BUCKET index=19 live=20000 calls=20000 ms_per_call=0.7906 jit_ms_per_call=0.7433 methods_per_call=2.00
+  BUCKET    21,000     21,000      0.813        0.760          2.00
+BUCKET index=20 live=21000 calls=21000 ms_per_call=0.8133 jit_ms_per_call=0.7602 methods_per_call=2.00
+  BUCKET    22,000     22,000      1.039        0.939          2.00
+BUCKET index=21 live=22000 calls=22000 ms_per_call=1.0391 jit_ms_per_call=0.9395 methods_per_call=2.00
+  BUCKET    23,000     23,000      1.133        1.068          2.00
+BUCKET index=22 live=23000 calls=23000 ms_per_call=1.1331 jit_ms_per_call=1.0684 methods_per_call=2.00
+  BUCKET    24,000     24,000      1.108        1.041          2.00
+BUCKET index=23 live=24000 calls=24000 ms_per_call=1.1078 jit_ms_per_call=1.0414 methods_per_call=2.00
+  BUCKET    25,000     25,000      0.953        0.887          2.00
+BUCKET index=24 live=25000 calls=25000 ms_per_call=0.9529 jit_ms_per_call=0.8871 methods_per_call=2.00
+  BUCKET    26,000     26,000      1.143        1.040          2.00
+BUCKET index=25 live=26000 calls=26000 ms_per_call=1.1431 jit_ms_per_call=1.0396 methods_per_call=2.00
+  BUCKET    27,000     27,000      1.099        1.034          2.00
+BUCKET index=26 live=27000 calls=27000 ms_per_call=1.0993 jit_ms_per_call=1.0337 methods_per_call=2.00
+  BUCKET    28,000     28,000      1.016        0.956          2.00
+BUCKET index=27 live=28000 calls=28000 ms_per_call=1.0161 jit_ms_per_call=0.9560 methods_per_call=2.00
+  BUCKET    29,000     29,000      0.911        0.848          2.00
+BUCKET index=28 live=29000 calls=29000 ms_per_call=0.9115 jit_ms_per_call=0.8478 methods_per_call=2.00
+  BUCKET    30,000     30,000      1.158        1.048          2.00
+BUCKET index=29 live=30000 calls=30000 ms_per_call=1.1583 jit_ms_per_call=1.0481 methods_per_call=2.00
+  BUCKET    31,000     31,000      1.145        1.074          2.00
+BUCKET index=30 live=31000 calls=31000 ms_per_call=1.1451 jit_ms_per_call=1.0741 methods_per_call=2.00
+  BUCKET    32,000     32,000      1.271        1.192          2.00
+BUCKET index=31 live=32000 calls=32000 ms_per_call=1.2706 jit_ms_per_call=1.1915 methods_per_call=2.00
+  BUCKET    33,000     33,000      1.245        1.168          2.00
+BUCKET index=32 live=33000 calls=33000 ms_per_call=1.2452 jit_ms_per_call=1.1678 methods_per_call=2.00
+  BUCKET    34,000     34,000      1.280        1.195          2.00
+BUCKET index=33 live=34000 calls=34000 ms_per_call=1.2801 jit_ms_per_call=1.1947 methods_per_call=2.00
+  BUCKET    35,000     35,000      1.287        1.131          2.00
+BUCKET index=34 live=35000 calls=35000 ms_per_call=1.2869 jit_ms_per_call=1.1308 methods_per_call=2.00
+  BUCKET    36,000     36,000      1.780        1.649          2.00
+BUCKET index=35 live=36000 calls=36000 ms_per_call=1.7805 jit_ms_per_call=1.6486 methods_per_call=2.00
+  BUCKET    37,000     37,000      1.363        1.266          2.00
+BUCKET index=36 live=37000 calls=37000 ms_per_call=1.3629 jit_ms_per_call=1.2661 methods_per_call=2.00
+  BUCKET    38,000     38,000      1.068        0.994          2.00
+BUCKET index=37 live=38000 calls=38000 ms_per_call=1.0683 jit_ms_per_call=0.9935 methods_per_call=2.00
+  BUCKET    39,000     39,000      1.117        1.039          2.00
+BUCKET index=38 live=39000 calls=39000 ms_per_call=1.1169 jit_ms_per_call=1.0386 methods_per_call=2.00
+  BUCKET    40,000     40,000      1.277        1.184          2.00
+BUCKET index=39 live=40000 calls=40000 ms_per_call=1.2766 jit_ms_per_call=1.1836 methods_per_call=2.00
+  BUCKET    41,000     41,000      1.432        1.327          2.00
+BUCKET index=40 live=41000 calls=41000 ms_per_call=1.4317 jit_ms_per_call=1.3274 methods_per_call=2.00
+  BUCKET    42,000     42,000      1.356        1.201          2.00
+BUCKET index=41 live=42000 calls=42000 ms_per_call=1.3560 jit_ms_per_call=1.2010 methods_per_call=2.00
+  BUCKET    43,000     43,000      1.054        0.988          2.00
+BUCKET index=42 live=43000 calls=43000 ms_per_call=1.0544 jit_ms_per_call=0.9881 methods_per_call=2.00
+  BUCKET    44,000     44,000      1.059        0.992          2.00
+BUCKET index=43 live=44000 calls=44000 ms_per_call=1.0590 jit_ms_per_call=0.9924 methods_per_call=2.00
+  BUCKET    45,000     45,000      1.064        0.998          2.00
+BUCKET index=44 live=45000 calls=45000 ms_per_call=1.0642 jit_ms_per_call=0.9977 methods_per_call=2.00
+  BUCKET    46,000     46,000      0.891        0.832          2.00
+BUCKET index=45 live=46000 calls=46000 ms_per_call=0.8914 jit_ms_per_call=0.8320 methods_per_call=2.00
+  BUCKET    47,000     47,000      0.841        0.785          2.00
+BUCKET index=46 live=47000 calls=47000 ms_per_call=0.8414 jit_ms_per_call=0.7852 methods_per_call=2.00
+  BUCKET    48,000     48,000      0.798        0.741          2.00
+BUCKET index=47 live=48000 calls=48000 ms_per_call=0.7977 jit_ms_per_call=0.7408 methods_per_call=2.00
+  BUCKET    49,000     49,000      0.880        0.760          2.00
+BUCKET index=48 live=49000 calls=49000 ms_per_call=0.8796 jit_ms_per_call=0.7596 methods_per_call=2.00
+  BUCKET    50,000     50,000      0.766        0.714          2.00
+BUCKET index=49 live=50000 calls=50000 ms_per_call=0.7657 jit_ms_per_call=0.7136 methods_per_call=2.00
+growth: 0.825 -> 0.766 ms per call (0.93x) from 1,000 to 50,000 live calls
+post: released 50,000 retained calls, ran a full GC; the inline-tracking lists do not shrink
+  POST           0     51,000      0.776        0.723          2.00
+POST index=0 live=0 calls=51000 ms_per_call=0.7764 jit_ms_per_call=0.7228 methods_per_call=2.00
+  POST           0     52,000      0.789        0.751          2.00
+POST index=1 live=0 calls=52000 ms_per_call=0.7887 jit_ms_per_call=0.7506 methods_per_call=2.00
+RESULT mode=hwm workload=compile rejit_on_attach=0 drop=false live=50000 bucket=1000 first_ms=0.8249 last_ms=0.7657 growth=0.93 first_jit_ms=0.7299 last_jit_ms=0.7136 slope_us_per_1k_calls=5.80 post_ms=0.7826 post_vs_first=0.95

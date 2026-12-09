@@ -1,0 +1,26 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : workstation, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=0
+  DOTNET_gcServer=0
+
+mode=throughput workload=compile concurrency=64 warmup=5s duration=20s preload=0
+  [measure    5.1s]    4,743.0 calls/s   43.7 threads in JIT   10.4 cores busy
+  [measure   10.2s]    5,498.0 calls/s   47.8 threads in JIT   11.8 cores busy
+  [measure   15.2s]    5,476.6 calls/s   48.0 threads in JIT   11.7 cores busy
+  [measure   20.3s]    5,035.8 calls/s   48.7 threads in JIT   10.5 cores busy
+
+measured window  : 20.0 s, 64 threads, workload=compile, DOTNET_ProfApi_RejitOnAttach=0
+calls            : 106,367 (5,315.0/s), errors: 0
+latency          : p50 6.26 ms, p99 95.95 ms, max 298.88 ms
+JIT              : 213,231 methods compiled (2.00 per call), 4.49 ms JIT time per method
+threads in JIT   : 47.8 on average (JIT time / wall time)
+CPU              : 11.2 of 16 cores busy, 2.11 ms CPU per call
+Monitor          : 0 contentions (0.0/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 269, gen1 266, gen2 49
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=compile concurrency=64 rejit_on_attach=0 preload=0 duration_s=20.01 calls=106367 calls_per_s=5315.0 p50_ms=6.262 p99_ms=95.948 max_ms=298.883 jit_methods=213231 methods_per_call=2.00 jit_ms_per_method=4.486 jit_threads=47.80 cores_busy=11.21 cpu_ms_per_call=2.109 monitor_contentions=0 monitor_contentions_per_s=0.0 gen0=269 gen1=266 gen2=49 errors=0

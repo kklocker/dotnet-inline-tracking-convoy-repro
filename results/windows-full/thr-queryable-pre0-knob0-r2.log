@@ -1,0 +1,25 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=0
+
+mode=throughput workload=queryable concurrency=64 warmup=5s duration=20s preload=0
+  [measure    5.3s]    2,253.8 calls/s   55.7 threads in JIT   10.1 cores busy
+  [measure   10.2s]    2,069.1 calls/s   55.9 threads in JIT    9.5 cores busy
+  [measure   15.3s]    2,163.2 calls/s   58.1 threads in JIT    9.4 cores busy
+  [measure   20.4s]    2,074.8 calls/s   58.9 threads in JIT    8.9 cores busy
+
+measured window  : 20.1 s, 64 threads, workload=queryable, DOTNET_ProfApi_RejitOnAttach=0
+calls            : 42,747 (2,127.7/s), errors: 0
+latency          : p50 10.90 ms, p99 213.85 ms, max 517.40 ms
+JIT              : 171,763 methods compiled (4.02 per call), 6.63 ms JIT time per method
+threads in JIT   : 56.7 on average (JIT time / wall time)
+CPU              : 9.3 of 16 cores busy, 4.37 ms CPU per call
+Monitor          : 2 contentions (0.1/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 57, gen1 55, gen2 10
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=queryable concurrency=64 rejit_on_attach=0 preload=0 duration_s=20.09 calls=42747 calls_per_s=2127.7 p50_ms=10.896 p99_ms=213.847 max_ms=517.402 jit_methods=171763 methods_per_call=4.02 jit_ms_per_method=6.634 jit_threads=56.71 cores_busy=9.29 cpu_ms_per_call=4.367 monitor_contentions=2 monitor_contentions_per_s=0.1 gen0=57 gen1=55 gen2=10 errors=0

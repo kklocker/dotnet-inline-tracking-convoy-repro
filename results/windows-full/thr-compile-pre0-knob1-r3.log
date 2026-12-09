@@ -1,0 +1,25 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=1
+
+mode=throughput workload=compile concurrency=64 warmup=5s duration=20s preload=0
+  [measure    5.1s]    1,658.9 calls/s   62.7 threads in JIT   11.2 cores busy
+  [measure   10.1s]    1,244.7 calls/s   63.8 threads in JIT   11.0 cores busy
+  [measure   15.2s]    1,248.3 calls/s   64.0 threads in JIT   10.5 cores busy
+  [measure   20.2s]    1,391.0 calls/s   64.1 threads in JIT   12.0 cores busy
+
+measured window  : 20.0 s, 64 threads, workload=compile, DOTNET_ProfApi_RejitOnAttach=1
+calls            : 27,053 (1,350.3/s), errors: 0
+latency          : p50 39.27 ms, p99 135.90 ms, max 380.66 ms
+JIT              : 54,672 methods compiled (2.02 per call), 23.41 ms JIT time per method
+threads in JIT   : 63.9 on average (JIT time / wall time)
+CPU              : 11.6 of 16 cores busy, 8.59 ms CPU per call
+Monitor          : 0 contentions (0.0/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 20, gen1 20, gen2 4
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=compile concurrency=64 rejit_on_attach=1 preload=0 duration_s=20.03 calls=27053 calls_per_s=1350.3 p50_ms=39.266 p99_ms=135.899 max_ms=380.663 jit_methods=54672 methods_per_call=2.02 jit_ms_per_method=23.411 jit_threads=63.89 cores_busy=11.60 cpu_ms_per_call=8.59 monitor_contentions=0 monitor_contentions_per_s=0.0 gen0=20 gen1=20 gen2=4 errors=0
