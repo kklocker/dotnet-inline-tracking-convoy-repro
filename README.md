@@ -126,13 +126,19 @@ start, no further growth).
 
 ## Conclusion
 
-1. **Reproduced.** Parallel expression-tree compilation stops scaling at the core count and then slows down, on both
-   Windows and Linux (A).
-2. **Inline tracking is a major cause.** Disabling only it makes the same code 2.1x to 11x faster at 64 threads,
-   and the effect is largest in a process that already holds many dynamic methods (B, C).
-3. **The wait is not a managed lock:** 0 `Monitor` contentions were counted, consistent with a native critical
-   section.
-4. **Growth with live methods that never shrinks** is shown on Windows (D) and not on Linux.
+**The issue is real and reproduces on both Windows and Linux.** Compiling expression trees from many threads at once
+does not get faster with more threads. Past about the core count it gets slower, and the more compiled code the
+process already holds, the worse it is.
+
+**Inline tracking is a major cause.** Turning off only that one feature, on the same binary and machine, makes the
+same work 2x to 4x faster at 64 threads in a fresh process, and 5x to 11x faster in a process that already holds
+20,000 compiled delegates. In that case a single call takes 242 ms instead of 12 ms on Windows.
+
+**On Windows, even one thread gets slower over time.** Cost per call rose 8x as dynamic methods accumulated and did
+not recover when they were freed. This did not appear on Linux.
+
+In practice, a service that compiles expression trees per request (object mappers, LINQ providers) and runs on many
+cores can lose most of its throughput to the JIT, and this gets worse the longer it runs.
 
 ### Not proven (limits of the evidence)
 
