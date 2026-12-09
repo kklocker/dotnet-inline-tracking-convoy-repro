@@ -4,6 +4,7 @@ internal enum WorkloadKind
 {
     Compile,
     Queryable,
+    Inlinees,
 }
 
 /// <summary>
@@ -27,10 +28,11 @@ internal abstract class Workload
     /// <summary>Throws if the workload does not produce the expected result.</summary>
     public abstract void Validate();
 
-    public static Workload Create(WorkloadKind kind) => kind switch
+    public static Workload Create(WorkloadKind kind, int inlinees = 16) => kind switch
     {
         WorkloadKind.Compile => new CompileWorkload(),
         WorkloadKind.Queryable => new QueryableWorkload(),
+        WorkloadKind.Inlinees => new InlineesWorkload(inlinees),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

@@ -1,0 +1,27 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.16 (10.0.16-servicing.26569.110+70751fcf866e05a69b085a8d9e233b5da81aef80)
+  os / arch : Ubuntu 26.04.1 LTS / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=0
+
+mode=throughput workload=inlinees concurrency=16 warmup=5s duration=15s preload=10000
+preload: compiling and retaining 10,000 calls (~10,000 live dynamic methods) on 16 threads ...
+preload: done in 0.4 s
+  [warmup     5.0s]   19,046.2 calls/s    8.9 threads in JIT    4.0 cores busy
+  [measure   10.0s]   17,301.2 calls/s   10.7 threads in JIT    2.9 cores busy
+  [measure   15.0s]   16,142.2 calls/s    9.2 threads in JIT    3.2 cores busy
+  [measure   20.0s]   12,528.8 calls/s   14.8 threads in JIT    2.6 cores busy
+
+measured window  : 15.0 s, 16 threads, workload=inlinees, DOTNET_ProfApi_RejitOnAttach=0
+calls            : 229,971 (15,331.4/s), errors: 0
+latency          : p50 0.15 ms, p99 8.98 ms, max 142.08 ms
+JIT              : 230,014 methods compiled (1.00 per call), 0.75 ms JIT time per method
+threads in JIT   : 11.6 on average (JIT time / wall time)
+CPU              : 2.9 of 16 cores busy, 0.19 ms CPU per call
+Monitor          : 0 contentions (0.0/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 82, gen1 6, gen2 3
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=inlinees inlinees=0 concurrency=16 rejit_on_attach=0 preload=10000 duration_s=15.00 calls=229971 calls_per_s=15331.4 p50_ms=0.152 p99_ms=8.983 max_ms=142.083 jit_methods=230014 methods_per_call=1.00 jit_ms_per_method=0.754 jit_threads=11.57 cores_busy=2.90 cpu_ms_per_call=0.189 monitor_contentions=0 monitor_contentions_per_s=0.0 gen0=82 gen1=6 gen2=3 errors=0

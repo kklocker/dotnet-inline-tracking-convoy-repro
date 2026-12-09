@@ -20,7 +20,7 @@ internal static class HwmRunner
 {
     public static int Run(Options options)
     {
-        Workload workload = Workload.Create(options.Workload);
+        Workload workload = Workload.Create(options.Workload, options.Inlinees);
         workload.Validate();
 
         int bucket = options.Bucket;
@@ -84,6 +84,7 @@ internal static class HwmRunner
         Console.WriteLine(new ResultLine("RESULT")
             .Add("mode", "hwm")
             .Add("workload", workload.Name)
+            .Add("inlinees", options.Inlinees)
             .Add("rejit_on_attach", RuntimeEnvironment.RejitOnAttach)
             .Add("drop", options.Drop ? "true" : "false")
             .Add("live", rows[^1].Live)

@@ -1,0 +1,26 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=0
+
+mode=throughput workload=inlinees concurrency=16 warmup=5s duration=15s preload=10000
+preload: compiling and retaining 10,000 calls (~10,000 live dynamic methods) on 16 threads ...
+preload: done in 0.5 s
+  [measure    5.0s]   20,308.7 calls/s   11.2 threads in JIT    8.1 cores busy
+  [measure   10.0s]   19,357.0 calls/s   12.9 threads in JIT    7.5 cores busy
+  [measure   15.0s]   17,313.6 calls/s   14.2 threads in JIT    7.6 cores busy
+
+measured window  : 15.0 s, 16 threads, workload=inlinees, DOTNET_ProfApi_RejitOnAttach=0
+calls            : 245,737 (16,371.8/s), errors: 0
+latency          : p50 0.69 ms, p99 4.91 ms, max 38.90 ms
+JIT              : 245,766 methods compiled (1.00 per call), 0.84 ms JIT time per method
+threads in JIT   : 13.8 on average (JIT time / wall time)
+CPU              : 7.3 of 16 cores busy, 0.45 ms CPU per call
+Monitor          : 0 contentions (0.0/s). Counts managed locks only; the runtime's native locks are not included
+GC               : gen0 72, gen1 24, gen2 4
+
+To read this: with a convoy on the inline-tracking lock, most threads are inside the JIT, JIT time per method is far above its single-thread cost, and cores sit idle, yet the Monitor count stays near zero. Compare with DOTNET_ProfApi_RejitOnAttach=0 on the same binary (scripts/run-ab.ps1 or scripts/run-ab.sh).
+RESULT mode=throughput workload=inlinees inlinees=16 concurrency=16 rejit_on_attach=0 preload=10000 duration_s=15.01 calls=245737 calls_per_s=16371.8 p50_ms=0.694 p99_ms=4.908 max_ms=38.901 jit_methods=245766 methods_per_call=1.00 jit_ms_per_method=0.843 jit_threads=13.81 cores_busy=7.29 cpu_ms_per_call=0.445 monitor_contentions=0 monitor_contentions_per_s=0.0 gen0=72 gen1=24 gen2=4 errors=0

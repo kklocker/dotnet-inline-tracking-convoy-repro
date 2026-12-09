@@ -26,6 +26,8 @@ internal sealed record Options
         Options:
           --workload compile|queryable    compile:   Expression<Func<Order,OrderDto>>.Compile() + one invoke per call (default)
                                           queryable: list.AsQueryable().Where(..).Select(projection).ToList() per call
+                                          inlinees:  compile a tree calling --inlinees distinct tiny static methods (all inlined)
+          --inlinees <k>                  inlinees workload: distinct inlined methods per compiled tree, 0..64 (default 16)
           --concurrency <n>               worker threads (throughput; default 4 x logical CPUs)
           --warmup <seconds>              warm-up before the measured window (throughput; default 10)
           --duration <seconds>            measured window (throughput; default 30)
@@ -46,6 +48,8 @@ internal sealed record Options
     public RunMode Mode { get; init; } = RunMode.Throughput;
 
     public WorkloadKind Workload { get; init; } = WorkloadKind.Compile;
+
+    public int Inlinees { get; init; } = 16;
 
     public int Concurrency { get; init; } = Environment.ProcessorCount * 4;
 
@@ -112,6 +116,7 @@ internal sealed record Options
             {
                 "mode" => options with { Mode = ParseEnum<RunMode>(name, Value()) },
                 "workload" => options with { Workload = ParseEnum<WorkloadKind>(name, Value()) },
+                "inlinees" => options with { Inlinees = ParseInt(name, Value(), min: 0) },
                 "concurrency" or "threads" => options with { Concurrency = ParseInt(name, Value(), min: 1) },
                 "warmup" => options with { WarmupSeconds = ParseSeconds(name, Value(), min: 0) },
                 "duration" => options with { DurationSeconds = ParseSeconds(name, Value(), min: 0.1) },

@@ -1,0 +1,54 @@
+InlineTrackingConvoy: JIT inline-tracking lock (JITInlineTrackingMap::s_mapCrst) convoy repro
+  runtime   : .NET 10.0.15 (10.0.15-servicing.26529.108+8e0f8ed2312954727f8919d7d1c2f78b483b4ee7)
+  os / arch : Microsoft Windows 10.0.26200 / X64
+  cpus      : 16 logical
+  gc        : server, Interactive
+  priority  : Normal
+  DOTNET_ProfApi_RejitOnAttach=1
+
+mode=hwm workload=inlinees live=20000 bucket=1000 retain=yes post=0
+One thread. 'live' counts calls whose delegates are still reachable; each holds about 1 dynamic methods.
+
+          live      calls    ms/call  JIT ms/call  methods/call
+  BUCKET     1,000      1,000      0.135        0.098          1.00
+BUCKET index=0 live=1000 calls=1000 ms_per_call=0.1349 jit_ms_per_call=0.0976 methods_per_call=1.00
+  BUCKET     2,000      2,000      0.139        0.107          1.00
+BUCKET index=1 live=2000 calls=2000 ms_per_call=0.1387 jit_ms_per_call=0.1068 methods_per_call=1.00
+  BUCKET     3,000      3,000      0.173        0.127          1.00
+BUCKET index=2 live=3000 calls=3000 ms_per_call=0.1733 jit_ms_per_call=0.1268 methods_per_call=1.00
+  BUCKET     4,000      4,000      0.196        0.144          1.00
+BUCKET index=3 live=4000 calls=4000 ms_per_call=0.1957 jit_ms_per_call=0.1440 methods_per_call=1.00
+  BUCKET     5,000      5,000      0.191        0.133          1.00
+BUCKET index=4 live=5000 calls=5000 ms_per_call=0.1906 jit_ms_per_call=0.1333 methods_per_call=1.00
+  BUCKET     6,000      6,000      0.216        0.163          1.00
+BUCKET index=5 live=6000 calls=6000 ms_per_call=0.2157 jit_ms_per_call=0.1631 methods_per_call=1.00
+  BUCKET     7,000      7,000      0.220        0.167          1.00
+BUCKET index=6 live=7000 calls=7000 ms_per_call=0.2200 jit_ms_per_call=0.1666 methods_per_call=1.00
+  BUCKET     8,000      8,000      0.226        0.182          1.00
+BUCKET index=7 live=8000 calls=8000 ms_per_call=0.2257 jit_ms_per_call=0.1817 methods_per_call=1.00
+  BUCKET     9,000      9,000      0.287        0.234          1.00
+BUCKET index=8 live=9000 calls=9000 ms_per_call=0.2873 jit_ms_per_call=0.2337 methods_per_call=1.00
+  BUCKET    10,000     10,000      0.238        0.196          1.00
+BUCKET index=9 live=10000 calls=10000 ms_per_call=0.2378 jit_ms_per_call=0.1960 methods_per_call=1.00
+  BUCKET    11,000     11,000      0.238        0.198          1.00
+BUCKET index=10 live=11000 calls=11000 ms_per_call=0.2375 jit_ms_per_call=0.1980 methods_per_call=1.00
+  BUCKET    12,000     12,000      0.273        0.242          1.00
+BUCKET index=11 live=12000 calls=12000 ms_per_call=0.2735 jit_ms_per_call=0.2421 methods_per_call=1.00
+  BUCKET    13,000     13,000      0.294        0.269          1.00
+BUCKET index=12 live=13000 calls=13000 ms_per_call=0.2936 jit_ms_per_call=0.2695 methods_per_call=1.00
+  BUCKET    14,000     14,000      0.277        0.241          1.00
+BUCKET index=13 live=14000 calls=14000 ms_per_call=0.2769 jit_ms_per_call=0.2410 methods_per_call=1.00
+  BUCKET    15,000     15,000      0.256        0.239          1.00
+BUCKET index=14 live=15000 calls=15000 ms_per_call=0.2559 jit_ms_per_call=0.2395 methods_per_call=1.00
+  BUCKET    16,000     16,000      0.477        0.424          1.00
+BUCKET index=15 live=16000 calls=16000 ms_per_call=0.4767 jit_ms_per_call=0.4238 methods_per_call=1.00
+  BUCKET    17,000     17,000      1.109        0.952          1.00
+BUCKET index=16 live=17000 calls=17000 ms_per_call=1.1088 jit_ms_per_call=0.9520 methods_per_call=1.00
+  BUCKET    18,000     18,000      0.884        0.791          1.00
+BUCKET index=17 live=18000 calls=18000 ms_per_call=0.8844 jit_ms_per_call=0.7906 methods_per_call=1.00
+  BUCKET    19,000     19,000      0.749        0.655          1.00
+BUCKET index=18 live=19000 calls=19000 ms_per_call=0.7492 jit_ms_per_call=0.6552 methods_per_call=1.00
+  BUCKET    20,000     20,000      0.737        0.657          1.00
+BUCKET index=19 live=20000 calls=20000 ms_per_call=0.7369 jit_ms_per_call=0.6573 methods_per_call=1.00
+growth: 0.135 -> 0.737 ms per call (5.46x) from 1,000 to 20,000 live calls
+RESULT mode=hwm workload=inlinees inlinees=16 rejit_on_attach=1 drop=false live=20000 bucket=1000 first_ms=0.1349 last_ms=0.7369 growth=5.46 first_jit_ms=0.0976 last_jit_ms=0.6573 slope_us_per_1k_calls=36.51 post_ms=nan post_vs_first=nan

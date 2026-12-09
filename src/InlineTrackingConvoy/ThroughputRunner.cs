@@ -18,7 +18,7 @@ internal static class ThroughputRunner
 
     public static int Run(Options options)
     {
-        Workload workload = Workload.Create(options.Workload);
+        Workload workload = Workload.Create(options.Workload, options.Inlinees);
         workload.Validate();
 
         Console.WriteLine(
@@ -135,6 +135,7 @@ internal static class ThroughputRunner
         Console.WriteLine(new ResultLine("RESULT")
             .Add("mode", "throughput")
             .Add("workload", workload.Name)
+            .Add("inlinees", options.Inlinees)
             .Add("concurrency", options.Concurrency)
             .Add("rejit_on_attach", RuntimeEnvironment.RejitOnAttach)
             .Add("preload", options.Preload)

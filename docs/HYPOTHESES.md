@@ -43,6 +43,70 @@ methods and never shrink (H2).
 R-workstation-gc and R-tieredpgo-off repeat P3 with `DOTNET_gcServer=0` and `DOTNET_TieredPGO=0`. Refuted if the
 off/default ratio drops below 1.1, meaning the effect depends on those settings.
 
+## H3: the mechanism (pre-registered before `scripts/run-why.ps1` was written or run)
+
+**What the runtime source says** (`release/10.0`, `src/coreclr/vm/inlinetracking.cpp`, `ceeload.cpp`, `rejit.inl`):
+`DOTNET_ProfApi_RejitOnAttach` decides whether each module gets a `JITInlineTrackingMap`. Every successful inline
+calls `AddInlining(inliner, inlinee)`, which takes the process-wide `s_mapCrst`, then `InliningExistsDontTakeLock`
+walks *every inliner already recorded for that inlinee*, and appends if absent. The map never removes entries. (The
+"last 10 inliners" filter in the same file belongs to the separate ReadyToRun map, not this one.)
+
+**H3.** Cost per compiled method is about `k x L x c`, where `k` is the number of distinct inlinees inlined into it,
+`L` the current length of those inlinees' inliner lists, and `c` a small per-entry cost; all of it runs inside one
+global lock. So (a) cost grows with the number of inlining records per method, and (b) it serializes threads.
+
+**Competing hypothesis H4**, from the maintainer's reply on the issue: the JIT's own compile cost is the bottleneck
+and inline tracking is incidental. Stubbing out `reportInliningDecision` did not help on the reporter's repro.
+
+To separate them the workload `inlinees` compiles an expression tree that calls `k` distinct tiny static methods
+(each inlined), so `k` is a dial. `k = 0` leaves the compile cost but no inlining records.
+
+| ID | If H3 is true | Refuted if |
+|---|---|---|
+| W1 | Single thread, 20,000 retained. Net slope (tracking on minus off, us per 1k live calls): `k=64` is at least 2.5x `k=16` | ratio < 1.5 (cost does not scale with the number of inlinees) |
+| W2 | Same runs: net slope at `k=0` is at most 0.15 of that at `k=16` | ratio > 0.50 (growth does not need inlining records) |
+| W3 | 16 threads, 10,000 delegates preloaded, `k=16`, tracking on: calls/s at 16 threads / at 1 thread is at most 2.0 | ratio >= 4.0 (it scales; no serialization) |
+| W4 | Same, `k=0`, tracking on: that ratio is at least 6.0 | ratio < 3.0 (it does not scale even with no inlining records; H4 fits better) |
+| W5 | Same, `k=16`, tracking off: that ratio is at least 6.0 | ratio < 3.0 (the knob does not remove the scaling limit; something else does) |
+
+H3 is supported if W1 to W5 all hold. If W4 or W5 are refuted, H4 (general JIT cost) explains part of it, and the
+README says so. Thresholds were set before any `inlinees` run and are not changed after seeing data.
+
+**Exploratory control X1 (added after a quick smoke run refuted W4, so it carries no pre-registered verdict):** the
+same 1-vs-16-thread ratio at `k=0` with tracking *off*. It tells whether the `k=0` workload fails to scale because of
+something other than inline tracking.
+
+## H5: a second serial limiter (W^X), pre-registered after the H3 run
+
+The H3 run showed that even with tracking off, 16 threads speed up only 0.9x (`k=0`) to 2.9x (`k=16`) over one
+thread. So something else serializes JIT-compiled dynamic methods. Candidate: W^X (write-xor-execute), on by default
+since .NET 7, which routes every write of JIT output into executable memory through one allocator lock. It is switched
+off with `DOTNET_EnableWriteXorExecute=0`. Run with `scripts/run-why.ps1 -Section wx`.
+
+| ID | If H5 is true | Refuted if |
+|---|---|---|
+| V1 | `k=0`, tracking off, W^X off: calls/s at 16 threads / at 1 thread is at least 6.0 | ratio < 3.0 (W^X is not what limits it) |
+| V2 | `k=16`, tracking off, W^X off: that ratio is at least 6.0 | ratio < 3.0 |
+| V3 | `k=16`, tracking **on**, W^X off: that ratio is at most 2.0 (inline tracking still serializes by itself) | ratio >= 4.0 (the convoy depended on W^X) |
+
+### Observed outcomes (H3 and H5; thresholds unchanged)
+
+| ID | Windows | Linux (WSL2) |
+|---|---|---|
+| W1 | 2.48, inconclusive (bar 2.5) | 5.11, supported |
+| W2 | 0.00, supported | 0.07, supported |
+| W3 | 1.55, supported | 0.68, supported |
+| W4 | 0.66, refuted | 0.25, refuted |
+| W5 | 2.88, refuted | 0.70, refuted |
+| V1 | 1.50, refuted | 0.70, refuted |
+| V2 | 4.03, inconclusive | 1.31, refuted |
+| V3 | 0.95, supported | 0.49, supported |
+
+Reading: inline-tracking cost scales with the number of recorded inlinings and serializes threads (W1-W3, V3).
+The `k=0` workload is not a valid scaling baseline (W4, X1), and W^X is at most a partial explanation for the second
+limiter (V1, V2); its identity is unknown. The Linux run is the source of V1-V3 on Linux:
+`results/why-linux-wsl-full/WX.md`.
+
 ## Known confounders and controls
 
 - **Oversubscription:** more threads than cores slows anything, which is why P2 and P4 compare against the same code

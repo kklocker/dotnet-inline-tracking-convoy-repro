@@ -7,10 +7,16 @@
   WSL distro name (default Ubuntu).
 .PARAMETER Quick
   Short smoke run.
+.PARAMETER ScriptName
+  Driver under scripts/ to run (default run-ab.ps1; run-why.ps1 for the mechanism tests).
+.PARAMETER ScriptArgs
+  Extra arguments passed to that driver, for example '-Section wx -Out results/why-linux-wsl-full'.
 #>
 param(
     [string]$Distro = 'Ubuntu',
-    [switch]$Quick
+    [switch]$Quick,
+    [string]$ScriptName = 'run-ab.ps1',
+    [string]$ScriptArgs = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +39,7 @@ fi
 rm -rf `$HOME/repro && mkdir -p `$HOME/repro
 cd '$wslRoot' && tar --exclude=./artifacts --exclude=./results --exclude=./bin --exclude=./obj -cf - . | tar -xf - -C `$HOME/repro
 cd `$HOME/repro
-pwsh -NoProfile -File scripts/run-ab.ps1 $quickArg
+pwsh -NoProfile -File scripts/$ScriptName $quickArg $ScriptArgs
 mkdir -p '$wslRoot/results' && cp -r results/* '$wslRoot/results/'
 "@
 

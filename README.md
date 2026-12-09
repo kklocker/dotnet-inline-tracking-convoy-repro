@@ -124,6 +124,36 @@ With a single thread there is no contention, yet cost per call grows with the nu
 been alive and does not recover when they are freed. This growth did **not** appear on Linux (4.9 ms/call from the
 start, no further growth).
 
+## Why is it slow? (mechanism tests)
+
+Reading the runtime source (release/10.0): when tracking is on, every successful inline calls
+`JITInlineTrackingMap::AddInlining`, which takes one process-wide lock and then scans every inliner already recorded
+for that inlinee before appending. Records are never removed. So the prediction is that cost grows with the number of
+recorded inlinings and that threads queue on the lock.
+
+To test it, the `inlinees` workload compiles a lambda that calls `k` tiny inlineable methods (`k=0` records nothing).
+"Net slope" is how much slower each call gets per 1,000 live delegates, tracking on minus tracking off. Thresholds
+were fixed beforehand in [docs/HYPOTHESES.md](docs/HYPOTHESES.md). Speed-up is calls/s at 16 threads divided by calls/s at 1
+thread, with 10,000 delegates already alive.
+
+| Prediction | Windows | Linux (WSL2) |
+|---|---|---|
+| Cost grows with `k` (net slope k=64 / k=16 >= 2.5) | 2.48, inconclusive | 5.11, **supported** |
+| No growth without records (slope k=0 / k=16 <= 0.15) | 0.00, **supported** | 0.07, **supported** |
+| With tracking on, k=16 does not scale (speed-up <= 2.0) | 1.55, **supported** | 0.68, **supported** |
+| With tracking on and W^X off, k=16 still does not scale | 0.95, **supported** | 0.49, **supported** |
+| `k=0`, tracking on, scales (>= 6.0) | 0.66, refuted | 0.25, refuted |
+| `k=16`, tracking off, scales (>= 6.0) | 2.88, refuted | 0.70, refuted |
+| `k=16`, tracking off, W^X off, scales (>= 6.0) | 4.03, inconclusive | 1.31, refuted |
+
+On Windows, one thread at 20,000 live delegates, `k=16`: 0.12 ms per call at first, 0.74 ms later with tracking on;
+nearly flat with tracking off. At 10,000 live delegates and 16 threads, `k=16` runs at 1,429 calls/s with tracking on
+and 16,514 with it off.
+
+**What this shows:** the cost of inline tracking is proportional to how many inlinings are recorded, and the records
+serialize threads even with W^X off. **What it does not:** the work does not scale even with tracking off, so a second
+limiter exists. W^X explains only part of it on Windows and none on Linux; I have not identified it.
+
 ## Conclusion
 
 **The issue is real and reproduces on both Windows and Linux.** Compiling expression trees from many threads at once
@@ -142,11 +172,10 @@ cores can lose most of its throughput to the JIT, and this gets worse the longer
 
 ### Not proven (limits of the evidence)
 
-- **Why** inline tracking is slow is not proven. The results show that disabling it restores throughput, not whether
-  threads are blocked on the lock or burning CPU scanning the list. In a fresh process, busy cores are about the same
-  with tracking on and off; in experiment C most cores are idle, which does look like blocking. Native lock-wait
-  stacks were not captured.
-- It is not the only limit: with tracking off, 64 threads still reach only 2.8x (Linux) to 6.4x (Windows) of one thread.
+- Whether threads mainly wait on the lock or burn CPU scanning the list is not separated; native lock-wait stacks
+  were not captured. The knob also toggles other rejit behaviour, so the control is not perfectly surgical.
+- It is not the only limit: with tracking off, 64 threads still reach only 2.8x (Linux) to 6.4x (Windows) of one
+  thread, and the second limiter is unidentified (see "Why is it slow?").
 - One machine, .NET 10 (the original report used .NET 8), and Linux ran under WSL2.
 
 The predictions behind these conclusions, with their pass and fail thresholds set before the runs, are in
@@ -163,3 +192,5 @@ and [results/linux-wsl-full](results/linux-wsl-full/REPORT.md).
 
 Needs the .NET SDK pinned in `global.json`. A container route (`Dockerfile`, `scripts/run-in-container.ps1`) exists
 but is untested. Single scenarios: `dotnet run -c Release --project src/InlineTrackingConvoy -- --help`.
+
+Mechanism runs: [Windows](results/why-windows-full/WHY.md), [Linux](results/why-linux-wsl-full/WHY.md); rerun with `./scripts/run-why.ps1` (add `-Section wx` for the W^X tests).
