@@ -29,6 +29,8 @@ internal sealed record Options
                                           inlinees:  compile a tree calling --inlinees distinct tiny static methods (all inlined)
                                           build:     build (do not compile) the same tree: allocation-only control
                                           compute:   pure integer arithmetic: hardware-scaling control
+                                          dynmethod: the inlinees method emitted directly with Reflection.Emit (no expression library)
+                                          asmbuilder: the same method as a static method on a type in a new AssemblyBuilder (not a dynamic method)
           --inlinees <k>                  inlinees workload: distinct inlined methods per compiled tree, 0..64 (default 16)
           --concurrency <n>               worker threads (throughput; default 4 x logical CPUs)
           --warmup <seconds>              warm-up before the measured window (throughput; default 10)

@@ -169,10 +169,21 @@ previous one, and the harness times the stages of a call. Speed-up is calls/s at
 
 Time spent in `Compile()` per call rises 12x (Windows) and 28x (Linux) from 1 to 16 threads for `k=0`, while building the
 tree rises 4x to 11x. GC settings do not rescue it (G1 refuted on both). So the remaining serial time is inside
-`Compile()` (IL generation, dynamic-method creation, delegate creation and the JIT it triggers), and not in the GC. I
-did not separate those parts.
+`Compile()` (IL generation, dynamic-method creation, delegate creation and the JIT it triggers), and not in the GC.
 
-**What it does not show:** which lock or resource inside `Compile()` is responsible.
+Two further splits narrowed it (same setup, `k=0`, 16 threads vs 1; "step" = mean time of that part of one call):
+
+| Case | Speed-up, Windows | Speed-up, Linux | Slowest step, Windows | Slowest step, Linux |
+|---|---:|---:|---|---|
+| `Expression.Compile` | 2.1x | 0.8x | `Compile()`, 7.5x slower | `Compile()`, 22x slower |
+| Raw `DynamicMethod` (no expression library) | 1.4x | 0.4x | first call (JIT), 11.5x | `CreateDelegate`, 193x |
+| Ordinary method via `AssemblyBuilder` | 1.6x | 1.1x | defining the assembly, 12x; JIT step 1.0x | JIT step, 95x |
+
+So the expression library is not the cause: the limit is in the runtime's dynamic-method path. On Windows, ordinary
+methods JIT without slowing down, so there it is specific to dynamic methods. On Linux (under WSL2) the JIT step
+slows for ordinary methods too, so the cause there is wider. I did not identify the individual lock.
+
+**What it does not show:** which lock or resource inside the runtime is responsible.
 
 ## Conclusion
 
@@ -195,7 +206,7 @@ cores can lose most of its throughput to the JIT, and this gets worse the longer
 - Whether threads mainly wait on the lock or burn CPU scanning the list is not separated; native lock-wait stacks
   were not captured. The knob also toggles other rejit behaviour, so the control is not perfectly surgical.
 - It is not the only limit: with tracking off, 64 threads still reach only 2.8x (Linux) to 6.4x (Windows) of one
-  thread, and the second limiter lies inside `Compile()` but is not pinned to a specific lock (see "Why is it slow?").
+  thread, and the second limiter lies in the runtime's dynamic-method path but is not pinned to a specific lock (see "Why is it slow?").
 - One machine, .NET 10 (the original report used .NET 8), and Linux ran under WSL2.
 
 The predictions behind these conclusions, with their pass and fail thresholds set before the runs, are in

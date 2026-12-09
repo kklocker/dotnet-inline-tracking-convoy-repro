@@ -8,7 +8,7 @@
 [CmdletBinding()]
 param(
     [switch]$Quick,
-    [ValidateSet('mechanism', 'wx', 'limiter')][string]$Section = 'mechanism',
+    [ValidateSet('mechanism', 'wx', 'limiter', 'dynmethod', 'asmbuilder')][string]$Section = 'mechanism',
     [string]$Out
 )
 
@@ -95,6 +95,130 @@ if ($Section -eq 'wx') {
         [void]$sb.AppendLine("| $label | $($a.CallsPerS.ToString('#,##0', [cultureinfo]::InvariantCulture)) | $($b.CallsPerS.ToString('#,##0', [cultureinfo]::InvariantCulture)) | $((WxRatio $c.Id).ToString('0.0', [cultureinfo]::InvariantCulture))x | $($b.Cores.ToString('0.0', [cultureinfo]::InvariantCulture)) |")
     }
     $sb.ToString() | Set-Content (Join-Path $Out 'WX.md')
+    Write-Host $sb.ToString()
+    exit 0
+}
+
+# --- Section asmbuilder (H8): is the serialization specific to dynamic methods? ---
+if ($Section -eq 'asmbuilder') {
+    $wxOff = @{ DOTNET_EnableWriteXorExecute = '0' }
+    $cases = @(
+        @{ Id = 'asm0'; W = 'asmbuilder'; K = 0; Label = 'AssemblyBuilder static method, k=0' }
+        @{ Id = 'dyn0'; W = 'dynmethod'; K = 0; Label = 'DynamicMethod, k=0' }
+        @{ Id = 'compile0'; W = 'inlinees'; K = 0; Label = 'Expression.Compile, k=0' }
+        @{ Id = 'asm16'; W = 'asmbuilder'; K = 16; Label = 'AssemblyBuilder static method, k=16' }
+    )
+    $asm = @{}
+    foreach ($c in $cases) {
+        foreach ($n in 1, $cpus) {
+            $runs = 1..$cfg.Repeats | ForEach-Object {
+                Invoke-Run '0' @('--mode', 'throughput', '--workload', $c.W, '--inlinees', $c.K, '--concurrency', $n,
+                    '--preload', $cfg.Preload, '--warmup', $cfg.Warmup, '--duration', $cfg.Duration) "asm-$($c.Id)-n$n-r$_" $wxOff
+            }
+            $asm["$($c.Id)/$n"] = [pscustomobject]@{
+                CallsPerS = Median ($runs.calls_per_s); Cores = Median ($runs.cores_busy)
+                Build = Median ($runs.stage_build_ms); Compile = Median ($runs.stage_compile_ms); Invoke = Median ($runs.stage_invoke_ms)
+            }
+        }
+    }
+    function ARatio($id) { $asm["$id/$cpus"].CallsPerS / $asm["$id/1"].CallsPerS }
+    function AInfl($id, $s) { if ($asm["$id/1"].$s -gt 0) { $asm["$id/$cpus"].$s / $asm["$id/1"].$s } else { [double]::NaN } }
+    $e1 = AInfl 'asm0' 'Invoke'
+    $e2 = ARatio 'asm0'
+    $v = @(
+        [pscustomobject]@{ Id = 'E1'; Claim = 'AssemblyBuilder k=0: first-invocation (JIT) stage inflation'; Value = $e1; Rule = 'supported >= 4.0, refuted < 2.0'; Verdict = Judge $e1 'ge' 4.0 2.0 }
+        [pscustomobject]@{ Id = 'E2'; Claim = "AssemblyBuilder k=0: calls/s at $cpus threads / at 1 thread"; Value = $e2; Rule = 'supported <= 3.0, refuted >= 6.0'; Verdict = Judge $e2 'le' 3.0 6.0 }
+    )
+    $f = { param($x, $fmt) if ($x -is [double] -and [double]::IsNaN($x)) { 'n/a' } else { ([double]$x).ToString($fmt, [cultureinfo]::InvariantCulture) } }
+    $sb = [System.Text.StringBuilder]::new()
+    [void]$sb.AppendLine('# Is the serialization specific to dynamic methods? (H8)')
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("Machine: $cpuName, $cpus logical CPUs. $hdr. Tracking off and W^X off for every row. Median of $($cfg.Repeats) run(s), $($cfg.Preload) delegates preloaded.")
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine('| ID | Claim | Value | Rule | Verdict |')
+    [void]$sb.AppendLine('|---|---|---:|---|---|')
+    foreach ($p in $v) { [void]$sb.AppendLine("| $($p.Id) | $($p.Claim) | $(& $f $p.Value '0.00') | $($p.Rule) | **$($p.Verdict)** |") }
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("| Case | 1 thread (calls/s) | $cpus threads | Speed-up | Cores busy at $cpus |")
+    [void]$sb.AppendLine('|---|---:|---:|---:|---:|')
+    foreach ($c in $cases) {
+        $a = $asm["$($c.Id)/1"]; $b = $asm["$($c.Id)/$cpus"]
+        [void]$sb.AppendLine("| $($c.Label) | $(& $f $a.CallsPerS '#,##0') | $(& $f $b.CallsPerS '#,##0') | $(& $f (ARatio $c.Id) '0.0')x | $(& $f $b.Cores '0.0') |")
+    }
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("Mean time per stage (ms), at 1 thread / at $cpus threads (inflation = ratio). Stage 1 = define/emit (or build tree), stage 2 = CreateType + delegate (or Compile()), stage 3 = first invoke.")
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine('| Case | Stage 1 | Stage 2 | Stage 3 |')
+    [void]$sb.AppendLine('|---|---:|---:|---:|')
+    foreach ($c in $cases) {
+        $a = $asm["$($c.Id)/1"]; $b = $asm["$($c.Id)/$cpus"]
+        $cell = { param($s) if ($a.$s -gt 0) { "$(& $f $a.$s '0.000') / $(& $f $b.$s '0.000') ($(& $f ($b.$s / $a.$s) '0.0')x)" } else { '-' } }
+        [void]$sb.AppendLine("| $($c.Label) | $(& $cell 'Build') | $(& $cell 'Compile') | $(& $cell 'Invoke') |")
+    }
+    $sb.ToString() | Set-Content (Join-Path $Out 'ASMBUILDER.md')
+    Write-Host $sb.ToString()
+    exit 0
+}
+
+# --- Section dynmethod (H7): which part of Compile() serializes ---
+if ($Section -eq 'dynmethod') {
+    $wxOff = @{ DOTNET_EnableWriteXorExecute = '0' }
+    $cases = @(
+        @{ Id = 'dyn0'; W = 'dynmethod'; K = 0; Label = 'Reflection.Emit, k=0' }
+        @{ Id = 'dyn16'; W = 'dynmethod'; K = 16; Label = 'Reflection.Emit, k=16' }
+        @{ Id = 'compile0'; W = 'inlinees'; K = 0; Label = 'Expression.Compile, k=0' }
+        @{ Id = 'compile16'; W = 'inlinees'; K = 16; Label = 'Expression.Compile, k=16' }
+    )
+    $dyn = @{}
+    foreach ($c in $cases) {
+        foreach ($n in 1, $cpus) {
+            $runs = 1..$cfg.Repeats | ForEach-Object {
+                Invoke-Run '0' @('--mode', 'throughput', '--workload', $c.W, '--inlinees', $c.K, '--concurrency', $n,
+                    '--preload', $cfg.Preload, '--warmup', $cfg.Warmup, '--duration', $cfg.Duration) "dyn-$($c.Id)-n$n-r$_" $wxOff
+            }
+            $dyn["$($c.Id)/$n"] = [pscustomobject]@{
+                CallsPerS = Median ($runs.calls_per_s); Cores = Median ($runs.cores_busy)
+                Build = Median ($runs.stage_build_ms); Compile = Median ($runs.stage_compile_ms); Invoke = Median ($runs.stage_invoke_ms)
+            }
+        }
+    }
+    function DRatio($id) { $dyn["$id/$cpus"].CallsPerS / $dyn["$id/1"].CallsPerS }
+    function DInfl($id, $s) { if ($dyn["$id/1"].$s -gt 0) { $dyn["$id/$cpus"].$s / $dyn["$id/1"].$s } else { [double]::NaN } }
+    $d1 = DRatio 'dyn0'
+    $d2 = DInfl 'dyn0' 'Compile'
+    $d3 = DInfl 'dyn0' 'Build'
+    $v = @(
+        [pscustomobject]@{ Id = 'D1'; Claim = "Reflection.Emit k=0: calls/s at $cpus threads / at 1 thread"; Value = $d1; Rule = 'supported <= 3.0, refuted >= 6.0'; Verdict = Judge $d1 'le' 3.0 6.0 }
+        [pscustomobject]@{ Id = 'D2'; Claim = 'Reflection.Emit k=0: CreateDelegate stage inflation'; Value = $d2; Rule = 'supported >= 4.0, refuted < 2.0'; Verdict = Judge $d2 'ge' 4.0 2.0 }
+        [pscustomobject]@{ Id = 'D3'; Claim = 'Reflection.Emit k=0: create + emit IL stage inflation'; Value = $d3; Rule = 'supported <= 2.5, refuted >= 5.0'; Verdict = Judge $d3 'le' 2.5 5.0 }
+    )
+    $f = { param($x, $fmt) if ($x -is [double] -and [double]::IsNaN($x)) { 'n/a' } else { ([double]$x).ToString($fmt, [cultureinfo]::InvariantCulture) } }
+    $sb = [System.Text.StringBuilder]::new()
+    [void]$sb.AppendLine('# Which part of Compile() serializes? (H7)')
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("Machine: $cpuName, $cpus logical CPUs. $hdr. Tracking off and W^X off for every row. Median of $($cfg.Repeats) run(s), $($cfg.Preload) delegates preloaded.")
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine('| ID | Claim | Value | Rule | Verdict |')
+    [void]$sb.AppendLine('|---|---|---:|---|---|')
+    foreach ($p in $v) { [void]$sb.AppendLine("| $($p.Id) | $($p.Claim) | $(& $f $p.Value '0.00') | $($p.Rule) | **$($p.Verdict)** |") }
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("| Case | 1 thread (calls/s) | $cpus threads | Speed-up | Cores busy at $cpus |")
+    [void]$sb.AppendLine('|---|---:|---:|---:|---:|')
+    foreach ($c in $cases) {
+        $a = $dyn["$($c.Id)/1"]; $b = $dyn["$($c.Id)/$cpus"]
+        [void]$sb.AppendLine("| $($c.Label) | $(& $f $a.CallsPerS '#,##0') | $(& $f $b.CallsPerS '#,##0') | $(& $f (DRatio $c.Id) '0.0')x | $(& $f $b.Cores '0.0') |")
+    }
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine("Mean time per stage (ms), at 1 thread / at $cpus threads (inflation = ratio). Emit rows: stage 1 = create + emit IL, stage 2 = CreateDelegate, stage 3 = first invoke. Expression rows: stage 1 = build tree, stage 2 = Compile(), stage 3 = first invoke.")
+    [void]$sb.AppendLine()
+    [void]$sb.AppendLine('| Case | Stage 1 | Stage 2 | Stage 3 |')
+    [void]$sb.AppendLine('|---|---:|---:|---:|')
+    foreach ($c in $cases) {
+        $a = $dyn["$($c.Id)/1"]; $b = $dyn["$($c.Id)/$cpus"]
+        $cell = { param($s) if ($a.$s -gt 0) { "$(& $f $a.$s '0.000') / $(& $f $b.$s '0.000') ($(& $f ($b.$s / $a.$s) '0.0')x)" } else { '-' } }
+        [void]$sb.AppendLine("| $($c.Label) | $(& $cell 'Build') | $(& $cell 'Compile') | $(& $cell 'Invoke') |")
+    }
+    $sb.ToString() | Set-Content (Join-Path $Out 'DYNMETHOD.md')
     Write-Host $sb.ToString()
     exit 0
 }

@@ -7,6 +7,8 @@ internal enum WorkloadKind
     Inlinees,
     Build,
     Compute,
+    DynMethod,
+    AsmBuilder,
 }
 
 /// <summary>
@@ -37,6 +39,8 @@ internal abstract class Workload
         WorkloadKind.Inlinees => new InlineesWorkload(inlinees),
         WorkloadKind.Build => new InlineesWorkload(inlinees, compile: false),
         WorkloadKind.Compute => new ComputeWorkload(),
+        WorkloadKind.DynMethod => new DynMethodWorkload(inlinees),
+        WorkloadKind.AsmBuilder => new AsmBuilderWorkload(inlinees),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

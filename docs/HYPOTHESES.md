@@ -141,7 +141,60 @@ tree), not in GC configuration. Allocation alone also scales poorly (M1), but fa
 `Compile()` (IL generation, dynamic-method creation, delegate creation and the JIT it triggers) is not separated.
 Single-thread baselines varied between cases by up to 1.6x on Windows, so speed-ups near a bar carry that noise.
 
-## Known confounders and controls
+## H7: which part of `Compile()` serializes (pre-registered after the H6 run, before `-Section dynmethod` was written or run)
+
+`Expression.Compile()` does three things: it generates IL (managed code in the expression library), creates a
+`DynamicMethod` and its delegate, and the delegate creation compiles the method (JIT). A new workload `dynmethod`
+skips the expression library: it emits the same IL directly with `System.Reflection.Emit` and times three stages:
+create the method and emit IL, `CreateDelegate` (where the runtime compiles it), and the first invocation. Tracking and
+W^X off, 10,000 delegates preloaded, `k=0` and `k=16`, medians of 3. `compile` rows are re-run in the same session as
+the baseline.
+
+| ID | If true | Refuted if |
+|---|---|---|
+| D1 | The limit is in the runtime, not the expression library: `dynmethod` at `k=0` has speed-up at most 3.0 | speed-up >= 6.0 |
+| D2 | `CreateDelegate` carries it: its stage time at all CPUs is at least 4.0x the 1-thread time (`k=0`) | < 2.0x |
+| D3 | The managed side does not serialize: create + emit-IL stage inflation is at most 2.5 (`k=0`) | >= 5.0 |
+
+Verdict rule as in H6.
+
+Note added after the smoke run (no verdict attached): in a quick run `CreateDelegate` took only about 0.003 ms, so
+the JIT seems to run at the first invocation for `Reflection.Emit` methods, not at `CreateDelegate`. The report
+therefore also lists stage 3 (first invocation). Exploratory, no pre-registered bar. If D2 is refuted for that reason,
+the next split is H8 (below, once written).
+
+## H8: is the serialization specific to dynamic methods? (pre-registered after the H7 run, before the `asmbuilder` workload was written or run)
+
+H7 on Windows showed the limit survives without the expression library: the first invocation of a `Reflection.Emit`
+`DynamicMethod` (where the JIT runs) slows about 8x at 16 threads. The next split asks whether that is specific to
+dynamic methods (their loader allocator, resolver and code heap) or true of JIT-compiling any new method. New workload
+`asmbuilder`: each call defines a new non-collectible `AssemblyBuilder`, a type and a static method with the same IL,
+creates the type, makes a delegate and invokes it. Stages: define assembly + type + emit IL, `CreateType` + delegate,
+first invocation (the JIT). Tracking off, W^X off, 10,000 delegates preloaded, `k=0`, medians of 3.
+
+| ID | If true | Refuted if |
+|---|---|---|
+| E1 | The JIT step serializes for ordinary methods too: first-invocation stage inflation of `asmbuilder` is at least 4.0 | < 2.0 (the cost is specific to dynamic methods) |
+| E2 | `asmbuilder` whole-call speed-up (16 threads / 1 thread) is at most 3.0 | >= 6.0 |
+
+Verdict rule as in H6. The `asmbuilder` rows are compared against `dynmethod` and `compile` rows run in the same session.
+
+### Observed outcomes (H7 and H8; thresholds unchanged)
+
+| ID | Windows | Linux (WSL2) |
+|---|---|---|
+| D1 | 2.01, supported | 0.45, supported |
+| D2 | 6.87, supported (but the stage is only 0.002 ms; the JIT shows in stage 3, 8.3x) | 153.45, supported |
+| D3 | 2.53, inconclusive (bar 2.5) | 32.50, refuted |
+| E1 | 1.03, refuted | 95.34, supported |
+| E2 | 1.57, supported (driven by the assembly-definition stage, 12x, not the JIT) | 1.09, supported |
+
+Reading: the limit survives without the expression library (D1), so it is in the runtime. On Windows the JIT step
+serializes only for dynamic methods (E1 refuted), while defining an assembly is a separate, heavily serialized step.
+On Linux the JIT step serializes for ordinary methods too (E1 supported), so the cause there is not specific to
+dynamic methods. On Linux the managed side also slows (D3 refuted), so some of it may be the machine under WSL2.
+
+## Known confounders and controls confounders and controls
 
 - **Oversubscription:** more threads than cores slows anything, which is why P2 and P4 compare against the same code
   with tracking off, not against ideal scaling.

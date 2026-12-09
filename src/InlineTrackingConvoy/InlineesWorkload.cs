@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 
 namespace InlineTrackingConvoy;
@@ -17,6 +18,8 @@ internal sealed class InlineesWorkload : Workload
     private static readonly MethodInfo[] s_methods = Enumerable.Range(0, MaxInlinees)
         .Select(i => typeof(Tiny).GetMethod($"F{i}", BindingFlags.Public | BindingFlags.Static)!)
         .ToArray();
+
+    public static IReadOnlyList<MethodInfo> Methods => s_methods;
 
     private readonly int _inlinees;
     private readonly bool _compile;
@@ -93,6 +96,125 @@ internal static class StageTimers
 }
 
 /// <summary>
+/// The same method as <see cref="InlineesWorkload"/>, emitted directly with System.Reflection.Emit (no expression
+/// library). Stages are recorded as: create + emit IL, CreateDelegate (the runtime compiles the method), first invoke.
+/// </summary>
+internal sealed class DynMethodWorkload : Workload
+{
+    private readonly int _inlinees;
+
+    public DynMethodWorkload(int inlinees)
+    {
+        if (inlinees is < 0 or > InlineesWorkload.MaxInlinees)
+        {
+            throw new ArgumentOutOfRangeException(nameof(inlinees), inlinees, $"expected 0..{InlineesWorkload.MaxInlinees}");
+        }
+
+        _inlinees = inlinees;
+    }
+
+    public override WorkloadKind Kind => WorkloadKind.DynMethod;
+
+    public override int RetainedDynamicMethodsPerCall => 1;
+
+    public override object Execute()
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        var method = new DynamicMethod("dyn", typeof(int), [typeof(int)], typeof(DynMethodWorkload).Module, skipVisibility: true);
+        ILGenerator il = method.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_0);
+        if (_inlinees > 0)
+        {
+            il.Emit(OpCodes.Call, InlineesWorkload.Methods[0]);
+            for (int i = 1; i < _inlinees; i++)
+            {
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Call, InlineesWorkload.Methods[i]);
+                il.Emit(OpCodes.Add);
+            }
+        }
+
+        il.Emit(OpCodes.Ret);
+        long t1 = Stopwatch.GetTimestamp();
+        var f = (Func<int, int>)method.CreateDelegate(typeof(Func<int, int>));
+        long t2 = Stopwatch.GetTimestamp();
+        GC.KeepAlive(f(1));
+        long t3 = Stopwatch.GetTimestamp();
+        StageTimers.Add(t1 - t0, t2 - t1, t3 - t2);
+        return f;
+    }
+
+    public override void Validate()
+    {
+        int k = _inlinees;
+        Check(((Func<int, int>)Execute())(1) == (k == 0 ? 1 : k + (k * (k - 1) / 2)), "inlinee sum");
+    }
+}
+
+/// <summary>
+/// The same method as <see cref="DynMethodWorkload"/>, but defined as a static method on a type in a new
+/// non-collectible AssemblyBuilder, so the runtime loads it as an ordinary method rather than a dynamic one.
+/// Stages are recorded as: define assembly + type + emit IL, CreateType + delegate, first invoke.
+/// </summary>
+internal sealed class AsmBuilderWorkload : Workload
+{
+    private static int s_counter;
+
+    private readonly int _inlinees;
+
+    public AsmBuilderWorkload(int inlinees)
+    {
+        if (inlinees is < 0 or > InlineesWorkload.MaxInlinees)
+        {
+            throw new ArgumentOutOfRangeException(nameof(inlinees), inlinees, $"expected 0..{InlineesWorkload.MaxInlinees}");
+        }
+
+        _inlinees = inlinees;
+    }
+
+    public override WorkloadKind Kind => WorkloadKind.AsmBuilder;
+
+    public override int RetainedDynamicMethodsPerCall => 1;
+
+    public override object Execute()
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        string name = "asm" + Interlocked.Increment(ref s_counter);
+        AssemblyBuilder asm = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.Run);
+        TypeBuilder type = asm.DefineDynamicModule(name).DefineType("T", TypeAttributes.Public | TypeAttributes.Class);
+        MethodBuilder mb = type.DefineMethod("M", MethodAttributes.Public | MethodAttributes.Static, typeof(int), [typeof(int)]);
+        ILGenerator il = mb.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_0);
+        if (_inlinees > 0)
+        {
+            il.Emit(OpCodes.Call, InlineesWorkload.Methods[0]);
+            for (int i = 1; i < _inlinees; i++)
+            {
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Call, InlineesWorkload.Methods[i]);
+                il.Emit(OpCodes.Add);
+            }
+        }
+
+        il.Emit(OpCodes.Ret);
+        long t1 = Stopwatch.GetTimestamp();
+        Type created = type.CreateType();
+        var f = (Func<int, int>)created.GetMethod("M")!.CreateDelegate(typeof(Func<int, int>));
+        long t2 = Stopwatch.GetTimestamp();
+        GC.KeepAlive(f(1));
+        long t3 = Stopwatch.GetTimestamp();
+        StageTimers.Add(t1 - t0, t2 - t1, t3 - t2);
+        return f;
+    }
+
+    public override void Validate()
+    {
+        int k = _inlinees;
+        Check(((Func<int, int>)Execute())(1) == (k == 0 ? 1 : k + (k * (k - 1) / 2)), "inlinee sum");
+    }
+}
+
+/// <summary>
 /// Pure integer arithmetic: no allocation and no JIT after warm-up. Shows how far the machine itself scales.
 /// </summary>
 internal sealed class ComputeWorkload : Workload
@@ -116,7 +238,7 @@ internal sealed class ComputeWorkload : Workload
 }
 
 #pragma warning disable CA1707, IDE1006
-internal static class Tiny
+public static class Tiny
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int F0(int x) => x + 0;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int F1(int x) => x + 1;
